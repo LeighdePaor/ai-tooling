@@ -1,0 +1,35 @@
+{
+  "directories": [
+    "ai-tooling",
+    "ai-tooling/agents",
+
+    "ai-tooling/docs",
+    "ai-tooling/docs/reference",
+
+    "ai-tooling/scripts",
+
+    "ai-tooling/skills",
+    "ai-tooling/skills/gradle-verify",
+    "ai-tooling/skills/grill-me",
+    "ai-tooling/skills/pr-summary",
+
+    "ai-tooling/templates",
+
+    "ai-tooling/work",
+    "ai-tooling/work/handover",
+    "ai-tooling/work/logs",
+    "ai-tooling/work/plans",
+    "ai-tooling/work/reviews",
+
+    ".claude",
+    ".claude/agents",
+
+    ".cursor",
+    ".cursor/rules",
+
+    ".github",
+
+    ".windsurf",
+    ".windsurf/rules"
+  ]
+}

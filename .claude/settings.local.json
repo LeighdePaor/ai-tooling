@@ -1,0 +1,10 @@
+{
+  "permissions": {
+    "allow": [
+      "Bash(gh api *)",
+      "Read(//tmp/**)",
+      "Bash(awk ' *)",
+      "Bash(bash -n ai-tooling/skills/gradle-verify/scripts/run-tests.sh)"
+    ]
+  }
+}

@@ -1,0 +1,500 @@
+# AI-Agnostic Repository Tooling
+
+Define our AI tooling — instructions, skills, agents, documentation — **once**, then make it
+available to whichever AI development tool a contributor chooses, on whichever OS they use.
+
+Works across Windows, macOS and Linux, on x64 and ARM64, without making any one vendor's directory
+structure the source of truth.
+
+> **Reading this to understand the architecture?** Go to
+> [`ai-tooling/README.md`](ai-tooling/README.md). That document explains the canonical/adapter
+> model, the directory map, and the `core/`/`local/` split — and unlike this file it is vendored
+> into consuming repositories, so it is the one that stays with the tooling.
+>
+> This file covers working **on** this repository: setup, validation, contributing, and installing
+> the tooling elsewhere.
+
+## Why this exists
+
+AI development tools use different filenames and directories for repository instructions:
+
+| Tool | Repository entry point |
+| --- | --- |
+| Claude Code | `CLAUDE.md` |
+| OpenAI Codex and compatible tools | `AGENTS.md` |
+| Gemini CLI | `GEMINI.md` |
+| GitHub Copilot | `.github/copilot-instructions.md` |
+| Cursor | `.cursor/rules/` |
+| Windsurf | `.windsurf/rules/` |
+
+Maintaining the same instructions independently in all of these would produce duplication and
+configuration drift. Instead, shared resources live under `ai-tooling/`, and each vendor file is a
+small adapter pointing at them.
+
+That gives us one source of truth, less duplicated configuration, support for multiple AI tools,
+easier adoption of future ones, and consistent behaviour across development environments.
+
+---
+
+## Repository structure
+
+```text
+repo/
+├── README.md
+│
+├── ai-tooling/
+│   ├── README.md               # architecture + navigation (vendored to consumers)
+│   ├── instructions.md         # canonical instructions AND the index of everything below
+│   ├── skill-style-guide.md    # normative rules for authoring a skill
+│   │
+│   ├── agents/
+│   │   ├── README.md           # roster + when-to-use table
+│   │   └── implementer.md
+│   │
+│   ├── docs/
+│   │   ├── README.md           # documentation index
+│   │   └── reference/
+│   │       ├── nsg-rules.md
+│   │       └── subnet-masks.md
+│   │
+│   ├── scripts/
+│   │   ├── init.json
+│   │   ├── setup-ai-tooling.ps1
+│   │   ├── validate-ai-tooling.ps1
+│   │   ├── check-ai-tooling-update.ps1
+│   │   └── update-ai-tooling.ps1
+│   │
+│   ├── skills/
+│   │   ├── README.md           # skill index + the <stack>-verify contract
+│   │   ├── gradle-verify/
+│   │   ├── grill-me/
+│   │   ├── pr-summary/
+│   │   ├── signin/
+│   │   ├── signoff/
+│   │   ├── skill-creation/
+│   │   ├── supply-chain-currency/
+│   │   └── terraform-dr/
+│   │
+│   ├── templates/
+│   └── work/                   # gitignored, except handover/
+│       ├── handover/           # committed (signin/signoff): project-context.md,
+│       │                       #   branches/<branch>/handover.md + archive/
+│       ├── plans/              # agreed change plans
+│       ├── reviews/            # review + traceability output
+│       └── logs/               # ERRORS.md, agents-build-log-YYYY-MM-DD.md
+│
+├── AGENTS.md
+├── CLAUDE.md
+├── GEMINI.md
+│
+├── .claude/agents/
+├── .cursor/rules/ai-tooling.mdc
+├── .github/copilot-instructions.md
+└── .windsurf/rules/ai-tooling.md
+```
+
+This tree reflects what `setup-ai-tooling.ps1` creates and `validate-ai-tooling.ps1` checks today,
+driven from `ai-tooling/scripts/init.json`. Directories such as `.github/agents/`,
+`.github/instructions/` and `.github/prompts/` are documented native locations for their tools but
+are not currently scaffolded; add them to `init.json` if and when the repository needs them.
+
+### Everything must be indexed
+
+Three index files make the tooling navigable without a filesystem sweep:
+
+- `ai-tooling/instructions.md` — the top-level index; names every skill, agent and document.
+- `ai-tooling/skills/README.md` and `ai-tooling/agents/README.md` — per-area detail.
+- `ai-tooling/docs/README.md` — the documentation index.
+
+`validate-ai-tooling.ps1` cross-checks these against the filesystem in both directions. Adding a
+skill, agent or document without indexing it fails validation, as does renaming one without
+updating the links. Index in the same change as the addition.
+
+### `scripts/`
+
+Cross-platform automation. The project standard is **PowerShell 7+ (`pwsh`)** so the same scripts
+run on Windows, macOS and Linux.
+
+`init.json` is the single source of truth for the directories that `setup-ai-tooling.ps1` creates
+and `validate-ai-tooling.ps1` checks. Update it rather than hardcoding directory lists in either
+script. Only add a directory if something actually needs it to exist — avoid scaffolding
+directories "for later".
+
+`check-ai-tooling-update.ps1` and `update-ai-tooling.ps1` are used by **consuming** repositories to
+install and refresh a pinned release of this repository's `ai-tooling/` content. They are not used
+within this repository itself.
+
+Scripts must not assume Windows-only or Unix-only paths, a particular CPU architecture, that the
+current working directory is the repository root, or administrator/root privileges.
+
+---
+
+# Getting started
+
+This section is for working **on this repository**. To **use** this tooling in a different project,
+see [Consuming this repository from another project](#consuming-this-repository-from-another-project).
+
+## Prerequisites
+
+- a Git repository;
+- PowerShell 7 or later (`pwsh`);
+- whichever supported AI development tool you want to use — you do not need all of them.
+
+## Set up the repository
+
+From anywhere inside the repository:
+
+```powershell
+pwsh ./ai-tooling/scripts/setup-ai-tooling.ps1
+```
+
+The script discovers the Git repository root by walking upward until it finds `.git`, because it
+normally lives at `ai-tooling/scripts/` and must create files relative to the repository root, not
+to itself. You can also be explicit:
+
+```powershell
+pwsh ./ai-tooling/scripts/setup-ai-tooling.ps1 -Root /path/to/repository
+```
+
+Setup is idempotent. Existing files are not silently overwritten.
+
+## Validate the setup
+
+```powershell
+pwsh ./ai-tooling/scripts/validate-ai-tooling.ps1
+```
+
+The validator checks that the expected structure and adapter files are present and reference the
+canonical tooling, that the indexes match the filesystem, and that no machine-specific absolute
+paths have crept in.
+
+```text
+0 = validation passed
+1 = validation failed
+```
+
+Suitable for both local development and CI. Warnings do not currently fail validation.
+
+---
+
+# Consuming this repository from another project
+
+Treat this repository as a **versioned dependency** — not something to copy by hand or track
+against `main`.
+
+## Why not just copy files, or track `main`?
+
+Copying drifts the moment either side changes. Tracking `main` is worse: an AI agent's operating
+instructions could change mid-task, differently in every consuming repository, with no reviewable
+diff and no way to roll back.
+
+Instead, every consuming repository installs a specific **release**, recorded in a manifest; keeps
+that vendored content separate from anything it adds itself; and updates only when someone
+deliberately runs the updater, producing an ordinary reviewable Git diff.
+
+## What gets installed
+
+```text
+your-repo/
+├── ai-tooling/
+│   ├── core/              # vendored from a pinned release — do not edit
+│   │   ├── agents/
+│   │   ├── docs/
+│   │   ├── skills/
+│   │   ├── templates/
+│   │   ├── instructions.md
+│   │   ├── skill-style-guide.md
+│   │   └── README.md
+│   │
+│   ├── local/             # yours — never touched by an update
+│   │   └── instructions.md
+│   │
+│   ├── scripts/
+│   │   ├── check-ai-tooling-update.ps1
+│   │   └── update-ai-tooling.ps1
+│   │
+│   └── version.json       # which release/commit is installed
+│
+├── AGENTS.md
+├── CLAUDE.md
+├── GEMINI.md
+├── .github/copilot-instructions.md
+├── .cursor/rules/ai-tooling.mdc
+└── .windsurf/rules/ai-tooling.md
+```
+
+Every adapter reads `ai-tooling/core/instructions.md` first, then `ai-tooling/local/instructions.md`.
+Local instructions supplement the core ones; they never replace them. **Never edit anything under
+`ai-tooling/core/`** — an update wipes and re-vendors it entirely. Repository-specific rules,
+additional skills and overrides go under `ai-tooling/local/`.
+
+The full consumer-side guide ships with the install, at `ai-tooling/core/README.md`.
+
+## First-time install
+
+You need the [GitHub CLI](https://cli.github.com/) (`gh`), authenticated against this repository
+(`gh auth login`).
+
+Run this from your repository root, in `pwsh`:
+
+```powershell
+& ([scriptblock]::Create((gh api repos/OWNER/REPOSITORY/contents/ai-tooling/scripts/update-ai-tooling.ps1 -H "Accept: application/vnd.github.raw" | Out-String))) -Source OWNER/REPOSITORY
+```
+
+Replace `OWNER/REPOSITORY` with the source repository that publishes this tooling.
+
+This runs the installer straight from memory instead of saving it as a `.ps1` file first. That
+matters on Windows: a script *file* downloaded via a browser or `Invoke-WebRequest` is tagged as
+coming from the internet, and under the common `RemoteSigned` execution policy, Windows refuses to
+run an unsigned file with that tag — this pattern never writes a file, so that check never applies.
+(Prefer this over the shorter `irm url | iex` idiom: invoking via `&` runs it in its own scope, so the
+script's `Set-StrictMode`/`$ErrorActionPreference` settings don't leak into your interactive session
+afterward.)
+
+For a private source repository, the bootstrap command fetches the script via `gh api` (which uses
+your authenticated `gh` session) instead of an anonymous request against
+`raw.githubusercontent.com`, which cannot access private repositories.
+
+This installs the latest release into `ai-tooling/core/`, scaffolds `ai-tooling/local/`, creates the
+root adapter files if they don't already exist, and writes `ai-tooling/version.json`. It also copies
+`update-ai-tooling.ps1` and `check-ai-tooling-update.ps1` into `ai-tooling/scripts/`, so every later
+run uses your repository's own copy (a local file, not something downloaded — this problem only
+applies to the one-time bootstrap) rather than re-downloading the installer.
+
+To install a specific release instead of the latest, bootstrap with the one-liner above first, then
+immediately re-run using the copy it just installed:
+
+```powershell
+pwsh ./ai-tooling/scripts/update-ai-tooling.ps1 -Version v1.2.0 -Source OWNER/REPOSITORY
+```
+
+Nothing is committed automatically. Review `git status` / `git diff` and commit the result yourself.
+
+### Troubleshooting: "is not digitally signed. You cannot run this script"
+
+You bypassed the one-liner above and downloaded `update-ai-tooling.ps1` to a file before running it
+(or used an older copy of these instructions). Either switch to the one-liner, or unblock the file
+you already downloaded before running it locally:
+
+```powershell
+Unblock-File ./update-ai-tooling.ps1
+pwsh ./update-ai-tooling.ps1 -Source OWNER/REPOSITORY
+```
+
+If that still fails, your organization's execution policy is enforced centrally (Group Policy) rather
+than just defaulted, and even `Unblock-File` won't help — use the `irm | iex` one-liner instead, which
+isn't subject to script-file signing checks at all.
+
+### Troubleshooting: "The GitHub CLI is not authenticated" right after `gh auth login`
+
+The script runs `gh auth status` and fails on any non-zero exit code across configured hosts.
+Check with `gh auth status`; if a host reports an invalid token, refresh or remove that host's
+authentication:
+
+```powershell
+gh auth logout -h HOSTNAME   # or: gh auth login -h HOSTNAME
+gh auth status; $LASTEXITCODE            # should print 0
+```
+
+## Checking for updates
+
+```powershell
+pwsh ./ai-tooling/scripts/check-ai-tooling-update.ps1 -Source OWNER/REPOSITORY
+```
+
+Read-only — it compares `ai-tooling/version.json` against the latest release and prints the exact
+command to run if an update is available. It never modifies your repository. Add
+`-FailIfUpdateAvailable` to use it as a CI gate that flags (without blocking) when tooling has
+drifted behind.
+
+## Updating
+
+Review what changed upstream, then:
+
+```powershell
+pwsh ./ai-tooling/scripts/update-ai-tooling.ps1 -Version v1.3.0 -Source OWNER/REPOSITORY
+```
+
+This re-vendors `ai-tooling/core/` entirely, updates `ai-tooling/version.json`, and leaves
+`ai-tooling/local/` and your adapter files untouched. Review the resulting diff like any other
+dependency bump before committing it.
+
+## Caveats
+
+- These scripts require the `gh` CLI, authenticated against the source repository supplied with `-Source`.
+- They only work once the source repository has at least one published GitHub Release. If none exists yet, ask its maintainers to publish one before adopting it in a consuming repository.
+
+---
+
+# Contributing
+
+The most important rule:
+
+> **Make shared changes in the canonical `ai-tooling/` structure rather than duplicating them
+> across vendor-specific configuration.**
+
+The second most important rule:
+
+> **Anything you add must be reachable from `ai-tooling/instructions.md` without a search.**
+
+Before submitting a change, consider whether it is shared knowledge or genuinely specific to one AI
+tool.
+
+## Adding repository instructions
+
+For instructions that apply regardless of the AI tool, update `ai-tooling/instructions.md`. Do not
+copy the same instruction into `AGENTS.md`, `CLAUDE.md`, `GEMINI.md`,
+`.github/copilot-instructions.md`, `.cursor/rules/` or `.windsurf/rules/` — those remain thin
+adapters.
+
+## Adding documentation
+
+Choose by purpose: `ai-tooling/docs/operations/` for operational procedures,
+`ai-tooling/docs/reference/` for technical or contextual reference material. Follow
+[`ai-tooling/docs/README.md`](ai-tooling/docs/README.md) — lowercase kebab-case filename, `name`
+and `description` frontmatter, and a row added to both that index and `instructions.md`.
+
+Prefer linking to an existing document over duplicating its contents.
+
+## Adding a skill
+
+Follow [`ai-tooling/skill-style-guide.md`](ai-tooling/skill-style-guide.md) — the normative
+reference for skill frontmatter, body structure, and the provenance/warning fields required on
+AI-authored skills. The `skill-creation` skill applies it automatically when scaffolding.
+
+Create a descriptive, lowercase, hyphen-separated directory under `ai-tooling/skills/` with a
+`SKILL.md` entry point, for example `ai-tooling/skills/database-migration/SKILL.md`. Supporting
+resources live alongside it when specific to that workflow.
+
+Skills should be focused on a repeatable task, self-contained enough to be reusable, vendor-neutral
+where practical, explicit about safety and operational constraints, and concise enough that an AI
+tool can quickly determine what to do. Avoid creating a skill for something better expressed as
+general documentation.
+
+Then add it to `ai-tooling/skills/README.md` and `ai-tooling/instructions.md`.
+
+## Adding an agent
+
+Place the canonical definition under `ai-tooling/agents/`, for example
+`ai-tooling/agents/security-reviewer.md`. If a vendor requires a different format or location,
+create the smallest practical adapter rather than maintaining two independent definitions.
+
+Then add it to `ai-tooling/agents/README.md` and `ai-tooling/instructions.md`.
+
+## Adding support for another AI tool
+
+1. Identify the tool's **documented native repository instruction mechanism**.
+2. Prefer the native mechanism rather than inventing a convention.
+3. **If the tool supports importing or transcluding another file, use that** — a prose pointer only
+   works if the agent chooses to follow it. Add the adapter to the import contract check in
+   `validate-ai-tooling.ps1`. If the tool has no import mechanism, say so in the adapter itself so
+   the weaker guarantee is visible.
+4. Keep the adapter as small as practical.
+5. Do not duplicate the contents of `ai-tooling/instructions.md`.
+6. Add any required directories to `ai-tooling/scripts/init.json` so both scripts pick them up, and
+   update `setup-ai-tooling.ps1` to create any required adapter files.
+7. Update `validate-ai-tooling.ps1` to validate the integration.
+8. Update this README to document the newly supported tool.
+
+Do not assume that concepts such as agents, skills, rules or prompts have identical semantics
+across vendors. The common layer stays vendor-neutral; the adapter handles the differences.
+
+## Cross-platform requirements
+
+Changes must continue to work on Windows, macOS and Linux, on x64 and ARM64.
+
+For PowerShell scripts:
+
+- require PowerShell 7+ where appropriate;
+- use `Join-Path` or .NET path APIs;
+- avoid manually constructing paths with `\` or `/`;
+- use repository-relative paths in generated documentation;
+- do not assume the current working directory is the repository root;
+- avoid platform-specific shell commands where PowerShell or .NET provides an equivalent;
+- avoid requiring administrator/root privileges;
+- use UTF-8 for generated text files.
+
+The tooling deliberately does **not depend on filesystem symlinks**. Repositories may use symlinks
+for unrelated purposes; they are simply not part of this architecture.
+
+## Changing the setup or validation scripts
+
+`setup-ai-tooling.ps1` and `validate-ai-tooling.ps1` describe two sides of the same contract. Both
+read their directory list from `ai-tooling/scripts/init.json`, so changing that file keeps them in
+sync automatically. Required files, adapter content checks, index checks and skill-specific
+validation still live in each script and must be kept in sync manually.
+
+When modifying either script, test at minimum:
+
+```powershell
+pwsh ./ai-tooling/scripts/setup-ai-tooling.ps1
+pwsh ./ai-tooling/scripts/validate-ai-tooling.ps1
+```
+
+Run setup more than once to verify it remains idempotent, and run both from a directory below the
+repository root to confirm Git-root discovery still works.
+
+---
+
+# Pull request checklist
+
+- Shared instructions are under `ai-tooling/`, not duplicated between vendors.
+- **New skills, agents and documents are indexed in `ai-tooling/instructions.md` and their area README.**
+- **Vendor adapters import the canonical instructions rather than describing them in prose.**
+- **Renamed or moved files have had every referring link updated.**
+- New documents carry `name` and `description` frontmatter.
+- New paths are repository-relative.
+- PowerShell remains compatible with PowerShell 7+.
+- Changes do not introduce unnecessary OS-specific assumptions.
+- Vendor-specific behaviour uses documented native conventions.
+- New skills and agents have clear names and purposes.
+- Setup remains idempotent.
+- Validation reflects any structural changes.
+- `setup-ai-tooling.ps1` completes successfully.
+- `validate-ai-tooling.ps1` passes.
+- Documentation has been updated where behaviour changed.
+
+---
+
+# Supported AI tools
+
+| Tool | Integration | Canonical instructions reach it by |
+| --- | --- | --- |
+| Claude Code | `CLAUDE.md` and `.claude/` | `@` import |
+| OpenAI Codex / AGENTS-compatible tools | `AGENTS.md` | `@` import where supported, else directive |
+| Gemini CLI | `GEMINI.md` | `@./` import |
+| GitHub Copilot | `.github/copilot-instructions.md` and `.github/` | `@` reference |
+| Cursor | `.cursor/rules/` and compatible `AGENTS.md` usage | `alwaysApply` rule + `@` reference |
+| Windsurf | `.windsurf/rules/` | Directive only — no import mechanism |
+
+Support means the repository provides an appropriate integration point. It does not imply that
+every vendor-specific feature has been abstracted into the common layer.
+
+---
+
+# Summary
+
+```text
+                  ┌─────────────────────────┐
+                  │       AI Tooling        │
+                  │                         │
+                  │  ai-tooling/            │
+                  │  ├── instructions.md    │  ← index: names everything below
+                  │  ├── agents/            │
+                  │  ├── skills/            │
+                  │  ├── docs/              │
+                  │  ├── scripts/           │
+                  │  └── templates/         │
+                  └────────────┬────────────┘
+                               │
+                     Canonical source
+                               │
+          ┌──────────┬─────────┼─────────┬──────────┐
+          │          │         │         │          │
+          ▼          ▼         ▼         ▼          ▼
+       Claude      Codex     Gemini    Copilot    Others
+      CLAUDE.md   AGENTS.md  GEMINI.md  .github/   adapters
+```
+
+**Define shared AI knowledge once. Index it so it can be found. Expose it through native adapters.
+Keep the repository portable, understandable, and independent of any single AI vendor.**

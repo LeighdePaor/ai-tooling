@@ -1,0 +1,16 @@
+---
+description: Canonical repository AI tooling and instructions
+alwaysApply: true
+---
+
+Read `ai-tooling/instructions.md` before working in this repository. It is the
+canonical index of every skill, agent and document.
+
+@ai-tooling/instructions.md
+
+Cursor resolves an `@` reference with its own tools rather than inlining the
+file, so the directive above is what makes this reliable — the reference only
+saves Cursor from having to locate the file.
+
+Treat `ai-tooling/` as the source of truth. Do not duplicate canonical
+instructions here.

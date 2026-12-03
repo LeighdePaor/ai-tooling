@@ -1,0 +1,52 @@
+# Skills
+
+Reusable AI workflows. Each skill is a self-contained directory: a `SKILL.md` (front matter +
+instructions) plus any scripts/templates it needs. Only `SKILL.md` is loaded up front — its
+front-matter `description` is how an agent decides it's relevant; the rest (and any sibling files)
+are read on demand, not pulled into every session.
+
+## Available
+
+- **[`pr-summary`](pr-summary/SKILL.md)** — writes a PR summary for the current branch in this repo's dash-bullet house
+  style, with a request/response sample for endpoint changes.
+- **[`grill-me`](grill-me/SKILL.md)** — interviews the user with clarifying questions until reaching a common
+  understanding of a request.
+- **[`gradle-verify`](gradle-verify/SKILL.md)** — runs a Gradle build/test/coverage cycle quietly and reports a terse
+  `BUILD:`/`COVERAGE:` sentinel instead of raw build output. Use on any Gradle/JVM project.
+- **[`skill-creation`](skill-creation/SKILL.md)** — scaffolds a new skill under `ai-tooling/skills/`, stamping it with its
+  authoring LLM and a standing warning that fires on every future invocation of that skill.
+- **[`supply-chain-currency`](supply-chain-currency/SKILL.md)** — before pinning GitHub Actions or Terraform providers,
+  check latest stable releases; SHA-pin Actions; prefer GA over `google-beta`; drive down HIGH/CRITICAL vulns.
+- **[`terraform-dr`](terraform-dr/SKILL.md)** — all durable cloud infrastructure must live in Terraform remote state
+  for DR; import click-ops leftovers; prefer CI federation for apply.
+- **[`signin`](signin/SKILL.md)** — loads durable repository memory (`project-context.md`) and active session memory
+  (the current branch's `handover.md`) from `ai-tooling/work/handover/` so an incoming agent understands the project and current session
+  state in seconds, while minimising file scanning and token consumption. Read-only.
+- **[`signoff`](signoff/SKILL.md)** — persists AI-to-AI session continuity under `ai-tooling/work/handover/` and stages
+  it for commit, so the next developer or agent running [`signin`](signin/SKILL.md) can resume work without scanning
+  the repository. Templates: [`handover.md`](../templates/handover.md),
+  [`project-context.md`](../templates/project-context.md).
+
+## Build-verification skills (`<stack>-verify`)
+
+A recurring need: run a project's build, tests, and coverage, and report a short, token-cheap
+summary instead of pasting raw tool output into agent context. Each build tool gets its own skill,
+named `<stack>-verify` (e.g. `gradle-verify`, `maven-verify`, `npm-verify`, `pytest-verify`), so an
+agent only loads the one relevant to the project it's actually in.
+
+Each `<stack>-verify` skill owns:
+
+- A documented **contract**: a `BUILD: SUCCESS|FAILED` sentinel (and `COVERAGE: SUCCESS|FAILED`
+  where applicable), non-zero exit on failure, one terse line per real failure — never the raw tool
+  log.
+- Its own `scripts/`, runnable as-is from a project root using that stack's own tooling and result
+  formats (JUnit XML, coverage XML, …) — not wired to any one project's module names. Copy the
+  script(s) into the target project once (its own `scripts/` or equivalent) and run from there.
+
+Add a new `<stack>-verify` skill only when a real project needs that stack — don't pre-build ones
+nothing uses yet.
+
+## Adding a skill
+
+Check here, and each `SKILL.md` description, before building a new workflow (`instructions.md` rule
+4). Prefer extending an existing skill over duplicating one.

@@ -1,0 +1,1031 @@
+#Requires -Version 7.0
+
+<#
+.SYNOPSIS
+    Validates the vendor-neutral AI tooling structure for a Git repository.
+
+.DESCRIPTION
+    Discovers the repository root by walking upward for .git and validates
+    the canonical ai-tooling structure and vendor-specific adapter files.
+
+    The architecture uses normal Markdown/configuration adapter files to
+    reference canonical content under ai-tooling/. It does not require
+    symlinks.
+
+    Designed for:
+      - Windows x64 / ARM64
+      - macOS x64 / ARM64
+      - Linux x64 / ARM64
+
+    Requires PowerShell 7+ (pwsh).
+
+    Exit codes:
+      0 - validation passed
+      1 - validation errors were found
+
+.PARAMETER Root
+    Optional explicit repository root.
+
+    When omitted, the script first searches upward from its own directory
+    and then from the current working directory until it finds .git.
+
+.EXAMPLE
+    pwsh ./ai-tooling/scripts/validate-ai-tooling.ps1
+
+.EXAMPLE
+    pwsh ./ai-tooling/scripts/validate-ai-tooling.ps1 -Root /path/to/repo
+#>
+
+[CmdletBinding()]
+param(
+    [Parameter()]
+    [string]$Root
+)
+
+Set-StrictMode -Version Latest
+$ErrorActionPreference = 'Stop'
+
+# ---------------------------------------------------------------------------
+# Repository root discovery
+# ---------------------------------------------------------------------------
+
+function Find-GitRepositoryRoot {
+    param(
+        [Parameter(Mandatory)]
+        [string]$StartPath
+    )
+
+    $current = [System.IO.Path]::GetFullPath($StartPath)
+
+    if (Test-Path -LiteralPath $current -PathType Leaf) {
+        $current = Split-Path -Parent $current
+    }
+
+    while ($true) {
+        $gitPath = Join-Path -Path $current -ChildPath '.git'
+
+        # .git can be either:
+        #
+        #   - a directory for a normal Git repository
+        #   - a file for a Git worktree/submodule
+        #
+        if (Test-Path -LiteralPath $gitPath) {
+            return $current
+        }
+
+        $parent = [System.IO.Directory]::GetParent($current)
+
+        if ($null -eq $parent) {
+            return $null
+        }
+
+        $current = $parent.FullName
+    }
+}
+
+function Resolve-RepositoryRoot {
+    param(
+        [Parameter()]
+        [string]$ExplicitRoot
+    )
+
+    # Explicit -Root takes precedence.
+    if (-not [string]::IsNullOrWhiteSpace($ExplicitRoot)) {
+        $candidate = [System.IO.Path]::GetFullPath($ExplicitRoot)
+
+        if (-not (Test-Path -LiteralPath $candidate -PathType Container)) {
+            throw "Specified repository root does not exist: $candidate"
+        }
+
+        $gitPath = Join-Path -Path $candidate -ChildPath '.git'
+
+        if (-not (Test-Path -LiteralPath $gitPath)) {
+            throw @"
+The specified path does not appear to be a Git repository root:
+
+  $candidate
+
+Expected to find:
+
+  $gitPath
+
+Specify the actual repository root with -Root.
+"@
+        }
+
+        return $candidate
+    }
+
+    # Prefer discovery relative to the validator itself.
+    #
+    # This allows the script to live at:
+    #
+    #   ai-tooling/scripts/validate-ai-tooling.ps1
+    #
+    # without requiring the caller to be in the repository root.
+    if (-not [string]::IsNullOrWhiteSpace($PSScriptRoot)) {
+        $discovered = Find-GitRepositoryRoot -StartPath $PSScriptRoot
+
+        if ($null -ne $discovered) {
+            return $discovered
+        }
+    }
+
+    # Fall back to the current working directory.
+    $discovered = Find-GitRepositoryRoot -StartPath (Get-Location).Path
+
+    if ($null -ne $discovered) {
+        return $discovered
+    }
+
+    throw @"
+Unable to determine the Git repository root.
+
+The script searched upward for a .git directory or file but none was found.
+
+Run this script from somewhere inside a Git repository, or specify the
+repository root explicitly:
+
+  pwsh ./validate-ai-tooling.ps1 -Root <repository-path>
+"@
+}
+
+$Root = Resolve-RepositoryRoot -ExplicitRoot $Root
+
+# ---------------------------------------------------------------------------
+# Validation state
+# ---------------------------------------------------------------------------
+
+$script:Errors = 0
+$script:Warnings = 0
+
+function Pass {
+    param(
+        [Parameter(Mandatory)]
+        [string]$Message
+    )
+
+    Write-Host "PASS  $Message"
+}
+
+function Fail {
+    param(
+        [Parameter(Mandatory)]
+        [string]$Message
+    )
+
+    Write-Host "FAIL  $Message"
+    $script:Errors++
+}
+
+function Warn {
+    param(
+        [Parameter(Mandatory)]
+        [string]$Message
+    )
+
+    Write-Host "WARN  $Message"
+    $script:Warnings++
+}
+
+# ---------------------------------------------------------------------------
+# Path helper
+# ---------------------------------------------------------------------------
+
+function Get-RepoPath {
+    param(
+        [Parameter(Mandatory)]
+        [string]$RelativePath
+    )
+
+    # Repository paths in the validation configuration use forward slashes
+    # for portability/readability. Build native paths one component at a time.
+    $parts = $RelativePath -split '/'
+    $path = $Root
+
+    foreach ($part in $parts) {
+        $path = Join-Path -Path $path -ChildPath $part
+    }
+
+    return $path
+}
+
+Write-Host ""
+Write-Host "Repository root detected:"
+Write-Host "  $Root"
+Write-Host ""
+Write-Host "Validating AI tooling..."
+Write-Host ""
+
+# ---------------------------------------------------------------------------
+# Required directories
+#
+# The canonical list of directories lives in init.json alongside this
+# script, and is shared with setup-ai-tooling.ps1 so both scripts stay
+# in sync.
+# ---------------------------------------------------------------------------
+
+$initPath = Join-Path -Path $PSScriptRoot -ChildPath 'init.json'
+$init = Get-Content -LiteralPath $initPath -Raw | ConvertFrom-Json
+
+$requiredDirectories = @($init.directories)
+
+# ---------------------------------------------------------------------------
+# Required files
+# ---------------------------------------------------------------------------
+
+$requiredFiles = @(
+    # Canonical
+    'ai-tooling/instructions.md',
+    'ai-tooling/README.md',
+
+    # Indexes — these make the tooling navigable without a filesystem sweep
+    'ai-tooling/agents/README.md',
+    'ai-tooling/docs/README.md',
+    'ai-tooling/skills/README.md',
+
+    # Common / vendor entry points
+    'AGENTS.md',
+    'CLAUDE.md',
+    'GEMINI.md',
+
+    # Vendor-specific adapters
+    '.github/copilot-instructions.md',
+    '.cursor/rules/ai-tooling.mdc',
+    '.windsurf/rules/ai-tooling.md',
+
+    # Agent adapters
+    '.claude/agents/implementer.md'
+)
+
+# ---------------------------------------------------------------------------
+# Validate required directories
+# ---------------------------------------------------------------------------
+
+foreach ($relative in $requiredDirectories) {
+    $path = Get-RepoPath -RelativePath $relative
+
+    if (Test-Path -LiteralPath $path -PathType Container) {
+        Pass "directory $relative"
+    }
+    else {
+        Fail "missing directory $relative"
+    }
+}
+
+# ---------------------------------------------------------------------------
+# Validate required files
+# ---------------------------------------------------------------------------
+
+foreach ($relative in $requiredFiles) {
+    $path = Get-RepoPath -RelativePath $relative
+
+    if (Test-Path -LiteralPath $path -PathType Leaf) {
+        Pass "file $relative"
+    }
+    else {
+        Fail "missing file $relative"
+    }
+}
+
+# ---------------------------------------------------------------------------
+# Validate vendor adapters
+#
+# The important architectural contract is that vendor-specific entry points
+# reference the canonical instructions under ai-tooling/.
+#
+# We deliberately use ordinary text/Markdown/configuration files rather than
+# requiring filesystem symlinks.
+# ---------------------------------------------------------------------------
+
+$adapterChecks = @{
+    'AGENTS.md'                       = 'ai-tooling/instructions.md'
+    'CLAUDE.md'                       = 'ai-tooling/instructions.md'
+    'GEMINI.md'                       = '@./ai-tooling/instructions.md'
+    '.github/copilot-instructions.md' = 'ai-tooling/instructions.md'
+    '.cursor/rules/ai-tooling.mdc'    = 'ai-tooling/instructions.md'
+    '.windsurf/rules/ai-tooling.md'   = 'ai-tooling/instructions.md'
+}
+
+foreach ($relative in $adapterChecks.Keys) {
+    $path = Get-RepoPath -RelativePath $relative
+
+    # Missing files have already been reported by the required-files check.
+    if (-not (Test-Path -LiteralPath $path -PathType Leaf)) {
+        continue
+    }
+
+    $content = Get-Content -LiteralPath $path -Raw
+    $expected = $adapterChecks[$relative]
+
+    if ($content.Contains($expected)) {
+        Pass "$relative references canonical instructions"
+    }
+    else {
+        Fail "$relative does not reference $expected"
+    }
+}
+
+# ---------------------------------------------------------------------------
+# Validate agent adapters
+#
+# Unlike CLAUDE.md/AGENTS.md/etc., which point at the shared instructions,
+# these point at a specific canonical agent definition under ai-tooling/agents/.
+# ---------------------------------------------------------------------------
+
+$agentAdapterChecks = @{
+    '.claude/agents/implementer.md' = 'ai-tooling/agents/implementer.md'
+}
+
+foreach ($relative in $agentAdapterChecks.Keys) {
+    $path = Get-RepoPath -RelativePath $relative
+
+    # Missing files have already been reported by the required-files check.
+    if (-not (Test-Path -LiteralPath $path -PathType Leaf)) {
+        continue
+    }
+
+    $content = Get-Content -LiteralPath $path -Raw
+    $expected = $agentAdapterChecks[$relative]
+
+    if ($content.Contains($expected)) {
+        Pass "$relative references canonical agent definition"
+    }
+    else {
+        Fail "$relative does not reference $expected"
+    }
+}
+
+# ---------------------------------------------------------------------------
+# Validate Gemini import
+#
+# Gemini supports importing the canonical instructions directly. Validate
+# the specific import syntax rather than merely checking for the filename.
+# ---------------------------------------------------------------------------
+
+$geminiPath = Get-RepoPath -RelativePath 'GEMINI.md'
+
+if (Test-Path -LiteralPath $geminiPath -PathType Leaf) {
+    $geminiContent = Get-Content -LiteralPath $geminiPath -Raw
+
+    if (
+        $geminiContent -match
+        '(?m)^\s*@\./ai-tooling/instructions\.md\s*$'
+    ) {
+        Pass 'GEMINI.md imports canonical instructions'
+    }
+    else {
+        Fail 'GEMINI.md does not import @./ai-tooling/instructions.md'
+    }
+}
+
+# ---------------------------------------------------------------------------
+# Adapter import contract
+#
+# A vendor file that only *mentions* the canonical instructions in prose is a
+# suggestion: the agent reads the target only if it decides to. A file that
+# imports it is a guarantee. Claude Code's documentation is explicit that a
+# path written inside backticks is deliberately not imported, so a substring
+# check is not enough — the import must be a real one, on its own line.
+#
+# Windsurf is absent from this list on purpose: it has no documented import
+# mechanism, so its adapter can only be a directive.
+# ---------------------------------------------------------------------------
+
+$importAdapters = @(
+    'AGENTS.md',
+    'CLAUDE.md',
+    '.github/copilot-instructions.md',
+    '.cursor/rules/ai-tooling.mdc'
+)
+
+foreach ($relative in $importAdapters) {
+    $path = Get-RepoPath -RelativePath $relative
+
+    # Missing files have already been reported by the required-files check.
+    if (-not (Test-Path -LiteralPath $path -PathType Leaf)) {
+        continue
+    }
+
+    $content = Get-Content -LiteralPath $path -Raw
+
+    # An import occupies a whole line. Allow the optional './' prefix that
+    # Gemini's documented form uses, so either style passes.
+    if ($content -match '(?m)^\s*@\.?/?ai-tooling/instructions\.md\s*$') {
+        Pass "$relative imports canonical instructions"
+    }
+    else {
+        Fail "$relative mentions the canonical instructions but does not import them (expected a line reading @ai-tooling/instructions.md)"
+    }
+}
+
+# ---------------------------------------------------------------------------
+# Validate Cursor adapter
+# ---------------------------------------------------------------------------
+
+$cursorPath = Get-RepoPath -RelativePath '.cursor/rules/ai-tooling.mdc'
+
+if (Test-Path -LiteralPath $cursorPath -PathType Leaf) {
+    $cursorContent = Get-Content -LiteralPath $cursorPath -Raw
+
+    if ($cursorContent -match '(?m)^alwaysApply:\s*true\s*$') {
+        Pass 'Cursor adapter declares alwaysApply: true'
+    }
+    else {
+        Warn 'Cursor adapter does not declare alwaysApply: true'
+    }
+}
+
+# ---------------------------------------------------------------------------
+# AI tooling locations to inspect
+#
+# These are used for portability checks below.
+#
+# Symlinks are intentionally NOT prohibited. The architecture does not
+# depend on symlinks, but a repository is free to contain them for other
+# purposes.
+# ---------------------------------------------------------------------------
+
+$scanRoots = @(
+    'ai-tooling',
+    '.claude',
+    '.cursor',
+    '.gemini',
+    '.github',
+    '.windsurf'
+)
+
+# ---------------------------------------------------------------------------
+# Detect obvious OS-specific absolute paths
+#
+# AI tooling should use repository-relative paths wherever practical.
+#
+# These checks produce warnings rather than failures because an absolute path
+# may occasionally be legitimate documentation or an example.
+# ---------------------------------------------------------------------------
+
+$textExtensions = @(
+    '.md',
+    '.mdc',
+    '.ps1',
+    '.json',
+    '.yaml',
+    '.yml',
+    '.txt'
+)
+
+$managedFiles = @()
+
+foreach ($relativeRoot in $scanRoots) {
+    $scanPath = Get-RepoPath -RelativePath $relativeRoot
+
+    if (-not (Test-Path -LiteralPath $scanPath -PathType Container)) {
+        continue
+    }
+
+    $managedFiles +=
+        Get-ChildItem `
+            -LiteralPath $scanPath `
+            -File `
+            -Force `
+            -Recurse `
+            -ErrorAction SilentlyContinue |
+        Where-Object {
+            $textExtensions -contains $_.Extension.ToLowerInvariant()
+        }
+}
+
+# Root-level adapter files live outside the scan directories.
+foreach ($rootFile in @(
+    'AGENTS.md',
+    'CLAUDE.md',
+    'GEMINI.md'
+)) {
+    $path = Get-RepoPath -RelativePath $rootFile
+
+    if (Test-Path -LiteralPath $path -PathType Leaf) {
+        $managedFiles += Get-Item -LiteralPath $path
+    }
+}
+
+$managedFiles = @(
+    $managedFiles |
+        Sort-Object FullName -Unique
+)
+
+foreach ($file in $managedFiles) {
+    $content = Get-Content `
+        -LiteralPath $file.FullName `
+        -Raw `
+        -ErrorAction SilentlyContinue
+
+    if ($null -eq $content) {
+        continue
+    }
+
+    $relative = [System.IO.Path]::GetRelativePath(
+        $Root,
+        $file.FullName
+    )
+
+    # ---------------------------------------------------------------
+    # Windows absolute paths
+    #
+    # Examples:
+    #
+    #   C:\repo
+    #   D:/work/project
+    #
+    # Warning only: these may legitimately appear in documentation.
+    # ---------------------------------------------------------------
+
+    if (
+        $content -match
+        '(?i)(^|[\s`"''])\b[A-Z]:[\\/][^\s`"'']+'
+    ) {
+        Warn "possible Windows absolute path in $relative"
+    }
+
+    # ---------------------------------------------------------------
+    # Common Unix/macOS host-specific absolute paths
+    #
+    # Examples:
+    #
+    #   /Users/name/project
+    #   /home/name/project
+    #   /tmp/example
+    #   /var/example
+    #
+    # This intentionally does not flag repository documentation paths
+    # such as /ai-tooling.
+    # ---------------------------------------------------------------
+
+    if (
+        $content -match
+        '(?m)(^|[\s`"''])(/(?:Users|home|var|tmp|opt|etc)/[^\s`"'']+)'
+    ) {
+        Warn "possible Unix/macOS absolute path in $relative"
+    }
+}
+
+# ---------------------------------------------------------------------------
+# Validate skills
+#
+# The bootstrap creates the requested skill directories before the individual
+# skills necessarily exist.
+#
+# Therefore:
+#
+#   skill directory exists + SKILL.md exists
+#       -> PASS
+#
+#   skill directory exists + SKILL.md missing
+#       -> WARN
+#
+# A missing required skill directory has already been reported as FAIL above.
+# ---------------------------------------------------------------------------
+
+$skillRoot = Get-RepoPath -RelativePath 'ai-tooling/skills'
+
+if (Test-Path -LiteralPath $skillRoot -PathType Container) {
+    foreach (
+        $skill in Get-ChildItem `
+            -LiteralPath $skillRoot `
+            -Directory |
+        Sort-Object Name
+    ) {
+        $skillFile = Join-Path `
+            -Path $skill.FullName `
+            -ChildPath 'SKILL.md'
+
+        if (Test-Path -LiteralPath $skillFile -PathType Leaf) {
+            Pass "skill $($skill.Name) has SKILL.md"
+        }
+        else {
+            Warn "skill $($skill.Name) has no SKILL.md yet"
+        }
+    }
+}
+
+# ---------------------------------------------------------------------------
+# Index drift
+#
+# The tooling is only navigable if every skill, agent and document is named in
+# an index. These checks enforce that contract in both directions:
+#
+#   on disk   -> must be linked from instructions.md and from its area index
+#   in index  -> every relative link must resolve on disk
+#
+# Indexes must *link* their entries rather than merely naming them. That is
+# what makes both directions checkable without parsing prose.
+# ---------------------------------------------------------------------------
+
+function Get-RelativeLinkPath {
+    param(
+        [Parameter(Mandatory)]
+        [string]$FromFile,
+
+        [Parameter(Mandatory)]
+        [string]$ToFile
+    )
+
+    $fromDir = Split-Path -Parent $FromFile
+    $relative = [System.IO.Path]::GetRelativePath($fromDir, $ToFile)
+
+    # Markdown links always use forward slashes, whatever the platform.
+    return ($relative -replace '\\', '/')
+}
+
+function Test-IndexedIn {
+    param(
+        [Parameter(Mandatory)]
+        [string]$IndexRelativePath,
+
+        [Parameter(Mandatory)]
+        [string]$ArtifactRelativePath,
+
+        [Parameter(Mandatory)]
+        [string]$Label
+    )
+
+    $indexPath = Get-RepoPath -RelativePath $IndexRelativePath
+
+    # A missing index has already been reported by the required-files check.
+    if (-not (Test-Path -LiteralPath $indexPath -PathType Leaf)) {
+        return
+    }
+
+    $artifactPath = Get-RepoPath -RelativePath $ArtifactRelativePath
+
+    $expectedLink = Get-RelativeLinkPath `
+        -FromFile $indexPath `
+        -ToFile $artifactPath
+
+    $content = Get-Content -LiteralPath $indexPath -Raw
+
+    # An empty file reads as $null; treat it as indexing nothing rather than
+    # throwing on a null method call under Set-StrictMode.
+    if ($null -eq $content) {
+        $content = ''
+    }
+
+    if ($content.Contains("($expectedLink)")) {
+        Pass "$Label indexed in $IndexRelativePath"
+    }
+    else {
+        Fail "$Label is not linked from $IndexRelativePath (expected a Markdown link to $expectedLink)"
+    }
+}
+
+function Get-MarkdownLinkTarget {
+    param(
+        [Parameter(Mandatory)]
+        [AllowEmptyString()]
+        [string]$Content
+    )
+
+    $targets = @()
+
+    foreach ($match in [regex]::Matches($Content, '\]\(([^)\s]+)\)')) {
+        $target = $match.Groups[1].Value
+
+        # Skip absolute URLs, protocol-relative URLs and in-page anchors.
+        if ($target -match '^(?:[a-z][a-z0-9+.-]*:|//|#)') {
+            continue
+        }
+
+        # Drop any anchor fragment before resolving the path.
+        $target = ($target -split '#')[0]
+
+        if ([string]::IsNullOrWhiteSpace($target)) {
+            continue
+        }
+
+        $targets += $target
+    }
+
+    return @($targets | Sort-Object -Unique)
+}
+
+function Test-LinksResolve {
+    param(
+        [Parameter(Mandatory)]
+        [string]$RelativePath,
+
+        [Parameter(Mandatory)]
+        [ValidateSet('Fail', 'Warn')]
+        [string]$Severity
+    )
+
+    $path = Get-RepoPath -RelativePath $RelativePath
+
+    if (-not (Test-Path -LiteralPath $path -PathType Leaf)) {
+        return
+    }
+
+    $content = Get-Content -LiteralPath $path -Raw -ErrorAction SilentlyContinue
+
+    if ($null -eq $content) {
+        return
+    }
+
+    $directory = Split-Path -Parent $path
+    $broken = @()
+
+    foreach ($target in Get-MarkdownLinkTarget -Content $content) {
+        # .NET accepts forward slashes on every supported platform, so the
+        # link target can be joined as-is.
+        $candidate = [System.IO.Path]::GetFullPath(
+            (Join-Path -Path $directory -ChildPath $target)
+        )
+
+        if (-not (Test-Path -LiteralPath $candidate)) {
+            $broken += $target
+        }
+    }
+
+    if ($broken.Count -eq 0) {
+        if ($Severity -eq 'Fail') {
+            Pass "all links resolve in $RelativePath"
+        }
+
+        return
+    }
+
+    foreach ($target in $broken) {
+        $message = "broken link in ${RelativePath}: $target"
+
+        if ($Severity -eq 'Fail') {
+            Fail $message
+        }
+        else {
+            Warn $message
+        }
+    }
+}
+
+# ---------------------------------------------------------------------------
+# Index files
+#
+# Links in these must resolve. Everything else under ai-tooling/ only warns,
+# so that out-of-scope content cannot block validation.
+# ---------------------------------------------------------------------------
+
+$indexFiles = @(
+    'README.md',
+    'ai-tooling/README.md',
+    'ai-tooling/instructions.md',
+    'ai-tooling/agents/README.md',
+    'ai-tooling/docs/README.md',
+    'ai-tooling/skills/README.md'
+)
+
+# ---------------------------------------------------------------------------
+# Every skill is indexed
+#
+# $skillRoot is established by the skill validation above.
+# ---------------------------------------------------------------------------
+
+if (Test-Path -LiteralPath $skillRoot -PathType Container) {
+    $indexedSkills = @(
+        Get-ChildItem -LiteralPath $skillRoot -Directory |
+            Where-Object {
+                Test-Path `
+                    -LiteralPath (Join-Path -Path $_.FullName -ChildPath 'SKILL.md') `
+                    -PathType Leaf
+            } |
+            Sort-Object Name
+    )
+
+    foreach ($skill in $indexedSkills) {
+        $artifact = "ai-tooling/skills/$($skill.Name)/SKILL.md"
+
+        Test-IndexedIn `
+            -IndexRelativePath 'ai-tooling/instructions.md' `
+            -ArtifactRelativePath $artifact `
+            -Label "skill $($skill.Name)"
+
+        Test-IndexedIn `
+            -IndexRelativePath 'ai-tooling/skills/README.md' `
+            -ArtifactRelativePath $artifact `
+            -Label "skill $($skill.Name)"
+    }
+}
+
+# ---------------------------------------------------------------------------
+# Every agent is indexed
+# ---------------------------------------------------------------------------
+
+$agentRoot = Get-RepoPath -RelativePath 'ai-tooling/agents'
+
+if (Test-Path -LiteralPath $agentRoot -PathType Container) {
+    $agentFiles = @(
+        Get-ChildItem -LiteralPath $agentRoot -File -Filter '*.md' |
+            Where-Object { $_.Name -ne 'README.md' } |
+            Sort-Object Name
+    )
+
+    foreach ($agent in $agentFiles) {
+        $artifact = "ai-tooling/agents/$($agent.Name)"
+
+        Test-IndexedIn `
+            -IndexRelativePath 'ai-tooling/instructions.md' `
+            -ArtifactRelativePath $artifact `
+            -Label "agent $($agent.BaseName)"
+
+        Test-IndexedIn `
+            -IndexRelativePath 'ai-tooling/agents/README.md' `
+            -ArtifactRelativePath $artifact `
+            -Label "agent $($agent.BaseName)"
+    }
+}
+
+# ---------------------------------------------------------------------------
+# Every document is indexed and carries routing frontmatter
+#
+# The frontmatter description is what lets an agent decide whether to open a
+# document without reading it, so it is required rather than advisory.
+# ---------------------------------------------------------------------------
+
+$docsRoot = Get-RepoPath -RelativePath 'ai-tooling/docs'
+
+if (Test-Path -LiteralPath $docsRoot -PathType Container) {
+    $docFiles = @(
+        Get-ChildItem -LiteralPath $docsRoot -File -Filter '*.md' -Recurse |
+            Where-Object { $_.Name -ne 'README.md' } |
+            Sort-Object FullName
+    )
+
+    foreach ($doc in $docFiles) {
+        $artifact = (
+            [System.IO.Path]::GetRelativePath($Root, $doc.FullName)
+        ) -replace '\\', '/'
+
+        Test-IndexedIn `
+            -IndexRelativePath 'ai-tooling/instructions.md' `
+            -ArtifactRelativePath $artifact `
+            -Label "doc $($doc.BaseName)"
+
+        Test-IndexedIn `
+            -IndexRelativePath 'ai-tooling/docs/README.md' `
+            -ArtifactRelativePath $artifact `
+            -Label "doc $($doc.BaseName)"
+
+        $docContent = Get-Content -LiteralPath $doc.FullName -Raw
+
+        if ($docContent -match '(?s)^---\r?\n(.*?)\r?\n---') {
+            $frontMatter = $Matches[1]
+
+            $hasName = $frontMatter -match '(?m)^name:\s*\S'
+            $hasDescription = $frontMatter -match '(?m)^description:\s*\S'
+
+            if ($hasName -and $hasDescription) {
+                Pass "doc $($doc.BaseName) declares name and description"
+            }
+            else {
+                Fail "doc $($doc.BaseName) frontmatter must set both name and description"
+            }
+        }
+        else {
+            Fail "doc $($doc.BaseName) has no YAML frontmatter"
+        }
+    }
+}
+
+# ---------------------------------------------------------------------------
+# Links in the index files must resolve
+# ---------------------------------------------------------------------------
+
+foreach ($relative in $indexFiles) {
+    Test-LinksResolve -RelativePath $relative -Severity 'Fail'
+}
+
+# ---------------------------------------------------------------------------
+# Links everywhere else under ai-tooling/ are reported but do not fail
+#
+# $managedFiles is established by the portability checks above. work/ is
+# per-run scratch (gitignored apart from work/handover/) and is not checked.
+# ---------------------------------------------------------------------------
+
+foreach ($file in $managedFiles) {
+    if ($file.Extension.ToLowerInvariant() -ne '.md') {
+        continue
+    }
+
+    $relative = (
+        [System.IO.Path]::GetRelativePath($Root, $file.FullName)
+    ) -replace '\\', '/'
+
+    if ($indexFiles -contains $relative) {
+        continue
+    }
+
+    if ($relative.StartsWith('ai-tooling/work/')) {
+        continue
+    }
+
+    Test-LinksResolve -RelativePath $relative -Severity 'Warn'
+}
+
+# ---------------------------------------------------------------------------
+# Session handovers are committed
+#
+# ai-tooling/work/ is gitignored scratch, except work/handover/, which the
+# signoff skill writes so the next developer or session can resume via signin.
+# Warn (not fail) if this repository's ignore rules would swallow it.
+# ---------------------------------------------------------------------------
+
+function Get-IgnoringRule {
+    param(
+        [Parameter(Mandatory)]
+        [string]$RelativePath
+    )
+
+    # --no-index evaluates the ignore rules even for already-tracked files.
+    # -v prints "<source>:<line>:<pattern><TAB><path>"; keep the rule part.
+    $line = git -C $Root check-ignore -v --no-index -- $RelativePath 2>$null |
+        Select-Object -First 1
+
+    if ([string]::IsNullOrWhiteSpace($line)) {
+        return 'an ignore rule'
+    }
+
+    $rule = ($line -split "`t")[0]
+
+    if ($rule -match '^(?<source>.*):(?<line>\d+):(?<pattern>.*)$') {
+        return "'$($Matches.pattern)' ($($Matches.source) line $($Matches.line))"
+    }
+
+    return "'$rule'"
+}
+
+if (Get-Command git -ErrorAction SilentlyContinue) {
+    $handoverProbe = 'ai-tooling/work/handover/branches/main/handover.md'
+    $probeOutput = @(git -C $Root check-ignore -q --no-index -- $handoverProbe 2>&1)
+    $probeExit = $LASTEXITCODE
+
+    if ($probeExit -ne 0 -and $probeExit -ne 1) {
+        # e.g. 128: dubious ownership (OneDrive, network shares) or a broken
+        # .git link. Report git's own message rather than skipping silently.
+        $gitError = ($probeOutput | ForEach-Object { "$_" }) -join ' '
+        Warn ("could not check whether ai-tooling/work/handover/ is gitignored: git check-ignore exited with code $probeExit. " +
+            "git said: $gitError")
+    }
+    elseif ($probeExit -eq 0) {
+        # Git cannot re-include a file inside an excluded directory, so if a
+        # parent folder itself is ignored, the rules setup-ai-tooling.ps1
+        # appends cannot take effect. Check the parents as directories (no
+        # trailing slash) so 'ai-tooling/work/*' is not mistaken for one.
+        $blockedParent = $null
+
+        foreach ($parent in @('ai-tooling', 'ai-tooling/work')) {
+            $null = git -C $Root check-ignore -q --no-index -- $parent 2>$null
+
+            if ($LASTEXITCODE -eq 0) {
+                $blockedParent = $parent
+                break
+            }
+        }
+
+        if ($null -ne $blockedParent) {
+            $rule = Get-IgnoringRule -RelativePath $blockedParent
+            $fix = ($blockedParent -eq 'ai-tooling/work') ?
+                "Change that line to 'ai-tooling/work/*' by hand" :
+                'Remove that line by hand, or narrow it so ai-tooling/ itself is not ignored'
+            Warn ("session handovers in ai-tooling/work/handover/ cannot be committed: the whole $blockedParent/ folder is ignored by $rule. " +
+                "Git cannot re-include files inside an ignored folder, so rerunning setup-ai-tooling.ps1 will not fix this. " +
+                "$fix, then rerun setup-ai-tooling.ps1.")
+        }
+        else {
+            $rule = Get-IgnoringRule -RelativePath $handoverProbe
+            Warn ("session handovers in ai-tooling/work/handover/ cannot be committed: they are ignored by $rule. " +
+                "Rerun setup-ai-tooling.ps1 to append the managed ai-tooling work/ rules to .gitignore, then commit .gitignore.")
+        }
+    }
+    else {
+        Pass 'ai-tooling/work/handover/ is not gitignored'
+    }
+}
+
+# ---------------------------------------------------------------------------
+# Validation summary
+# ---------------------------------------------------------------------------
+
+Write-Host ""
+Write-Host "Validation summary:"
+Write-Host "  Errors:   $script:Errors"
+Write-Host "  Warnings: $script:Warnings"
+Write-Host ""
+
+if ($script:Errors -gt 0) {
+    Write-Host "AI tooling validation FAILED."
+    exit 1
+}
+
+Write-Host "AI tooling validation PASSED."
+
+if ($script:Warnings -gt 0) {
+    Write-Host "Review the warnings above; they do not currently fail validation."
+}
+
+exit 0

@@ -1,0 +1,886 @@
+#Requires -Version 7.0
+
+<#
+.SYNOPSIS
+    Initializes vendor-neutral AI tooling for a Git repository.
+
+.DESCRIPTION
+    Creates the canonical ai-tooling directory structure and thin adapter
+    files for supported AI development tools.
+
+    The repository root is discovered automatically by walking upward for
+    a .git directory or .git file.
+
+    Designed for:
+      - Windows x64 / ARM64
+      - macOS x64 / ARM64
+      - Linux x64 / ARM64
+
+    Requires PowerShell 7+ (pwsh).
+
+    The script is idempotent and does not overwrite existing files.
+
+.PARAMETER Root
+    Optional explicit repository root.
+
+    When omitted, the script first searches upward from its own directory
+    and then from the current working directory until it finds .git.
+
+.EXAMPLE
+    pwsh ./ai-tooling/scripts/setup-ai-tooling.ps1
+
+.EXAMPLE
+    pwsh ./ai-tooling/scripts/setup-ai-tooling.ps1 -Root /path/to/repo
+#>
+
+[CmdletBinding()]
+param(
+    [Parameter()]
+    [string]$Root
+)
+
+Set-StrictMode -Version Latest
+$ErrorActionPreference = 'Stop'
+
+# ---------------------------------------------------------------------------
+# Repository root discovery
+# ---------------------------------------------------------------------------
+
+function Find-GitRepositoryRoot {
+    param(
+        [Parameter(Mandatory)]
+        [string]$StartPath
+    )
+
+    $current = [System.IO.Path]::GetFullPath($StartPath)
+
+    if (Test-Path -LiteralPath $current -PathType Leaf) {
+        $current = Split-Path -Parent $current
+    }
+
+    while ($true) {
+        $gitPath = Join-Path -Path $current -ChildPath '.git'
+
+        # .git can be:
+        #   - a directory for a normal Git repository
+        #   - a file for a Git worktree/submodule
+        if (Test-Path -LiteralPath $gitPath) {
+            return $current
+        }
+
+        $parent = [System.IO.Directory]::GetParent($current)
+
+        if ($null -eq $parent) {
+            return $null
+        }
+
+        $current = $parent.FullName
+    }
+}
+
+function Resolve-RepositoryRoot {
+    param(
+        [Parameter()]
+        [string]$ExplicitRoot
+    )
+
+    # Explicit -Root takes precedence.
+    if (-not [string]::IsNullOrWhiteSpace($ExplicitRoot)) {
+        $candidate = [System.IO.Path]::GetFullPath($ExplicitRoot)
+
+        if (-not (Test-Path -LiteralPath $candidate -PathType Container)) {
+            throw "Specified repository root does not exist: $candidate"
+        }
+
+        $gitPath = Join-Path -Path $candidate -ChildPath '.git'
+
+        if (-not (Test-Path -LiteralPath $gitPath)) {
+            throw @"
+The specified path does not appear to be a Git repository root:
+
+  $candidate
+
+Expected to find:
+
+  $gitPath
+
+Specify the actual repository root with -Root.
+"@
+        }
+
+        return $candidate
+    }
+
+    # Prefer discovery relative to the script itself.
+    if (-not [string]::IsNullOrWhiteSpace($PSScriptRoot)) {
+        $discovered = Find-GitRepositoryRoot -StartPath $PSScriptRoot
+
+        if ($null -ne $discovered) {
+            return $discovered
+        }
+    }
+
+    # Fall back to the caller's current working directory.
+    $discovered = Find-GitRepositoryRoot -StartPath (Get-Location).Path
+
+    if ($null -ne $discovered) {
+        return $discovered
+    }
+
+    throw @"
+Unable to determine the Git repository root.
+
+The script searched upward for a .git directory or file but none was found.
+
+Run this script from somewhere inside a Git repository, or specify the
+repository root explicitly:
+
+  pwsh ./setup-ai-tooling.ps1 -Root <repository-path>
+"@
+}
+
+$Root = Resolve-RepositoryRoot -ExplicitRoot $Root
+
+Write-Host ""
+Write-Host "Repository root detected:"
+Write-Host "  $Root"
+Write-Host ""
+Write-Host "Initializing AI tooling..."
+Write-Host ""
+
+# ---------------------------------------------------------------------------
+# Path helpers
+# ---------------------------------------------------------------------------
+
+function Get-RepoPath {
+    param(
+        [Parameter(Mandatory)]
+        [string[]]$Parts
+    )
+
+    $path = $Root
+
+    foreach ($part in $Parts) {
+        $path = Join-Path -Path $path -ChildPath $part
+    }
+
+    return $path
+}
+
+function New-DirectoryIfMissing {
+    param(
+        [Parameter(Mandatory)]
+        [string[]]$Parts
+    )
+
+    $path = Get-RepoPath -Parts $Parts
+    $displayPath = $Parts -join '/'
+
+    if (Test-Path -LiteralPath $path) {
+        if (-not (Test-Path -LiteralPath $path -PathType Container)) {
+            throw "Expected directory but found a file: $displayPath"
+        }
+
+        Write-Host "EXISTS      $displayPath"
+        return
+    }
+
+    $null = New-Item `
+        -ItemType Directory `
+        -Path $path `
+        -Force
+
+    Write-Host "CREATE DIR  $displayPath"
+}
+
+function New-FileIfMissing {
+    param(
+        [Parameter(Mandatory)]
+        [string[]]$Parts,
+
+        [Parameter(Mandatory)]
+        [AllowEmptyString()]
+        [string]$Content
+    )
+
+    $path = Get-RepoPath -Parts $Parts
+    $displayPath = $Parts -join '/'
+
+    if (Test-Path -LiteralPath $path) {
+        if (-not (Test-Path -LiteralPath $path -PathType Leaf)) {
+            throw "Expected file but found a directory: $displayPath"
+        }
+
+        Write-Host "SKIP        $displayPath"
+        return
+    }
+
+    $parent = Split-Path -Parent $path
+
+    if (-not (Test-Path -LiteralPath $parent)) {
+        $null = New-Item `
+            -ItemType Directory `
+            -Path $parent `
+            -Force
+    }
+
+    Set-Content `
+        -LiteralPath $path `
+        -Value $Content `
+        -Encoding utf8NoBOM `
+        -NoNewline
+
+    Write-Host "CREATE FILE $displayPath"
+}
+
+# ---------------------------------------------------------------------------
+# Directory structure
+#
+# The canonical list of directories lives in init.json alongside this
+# script, and is shared with validate-ai-tooling.ps1 so both scripts stay
+# in sync.
+# ---------------------------------------------------------------------------
+
+$initPath = Join-Path -Path $PSScriptRoot -ChildPath 'init.json'
+$init = Get-Content -LiteralPath $initPath -Raw | ConvertFrom-Json
+
+$directories = @(
+    foreach ($relative in $init.directories) {
+        , @($relative -split '/')
+    }
+)
+
+foreach ($directory in $directories) {
+    New-DirectoryIfMissing -Parts $directory
+}
+
+# ---------------------------------------------------------------------------
+# Working-area .gitkeep files
+#
+# Git does not track empty directories, so seed a .gitkeep in ai-tooling/work/
+# and each of its subdirectories so they exist on a fresh clone.
+# ---------------------------------------------------------------------------
+
+foreach ($relative in $init.directories) {
+    if ($relative -eq 'ai-tooling/work' -or $relative.StartsWith('ai-tooling/work/')) {
+        New-FileIfMissing `
+            -Parts (@($relative -split '/') + '.gitkeep') `
+            -Content ''
+    }
+}
+
+# ---------------------------------------------------------------------------
+# .gitignore rules for ai-tooling/work/
+#
+# work/ is per-run scratch and stays ignored, except:
+#   - each .gitkeep, so the scaffolded directories survive a clone
+#   - work/handover/, which the signoff skill writes and which is committed
+#     so handovers travel between developers and sessions
+#
+# The existing rules are tested with `git check-ignore --no-index` rather
+# than by matching text, so any equivalent hand-written rules are accepted.
+# Only if they give the wrong result is the managed block appended. Rules
+# later in .gitignore take precedence, so appending overrides earlier rules
+# without touching them. Nothing existing is rewritten or removed.
+# ---------------------------------------------------------------------------
+
+$gitignoreBlockStart = '# >>> ai-tooling work/ (managed by setup-ai-tooling.ps1) >>>'
+
+$gitignoreBlock = @'
+# >>> ai-tooling work/ (managed by setup-ai-tooling.ps1) >>>
+# AI working artifacts are per-run and not shared, except .gitkeep files and
+# session handovers. Git cannot re-include a file inside an excluded
+# directory, so subdirectories are re-included and their contents ignored.
+ai-tooling/work/*
+!ai-tooling/work/.gitkeep
+!ai-tooling/work/*/
+ai-tooling/work/*/**
+!ai-tooling/work/*/.gitkeep
+# Session handovers are committed so they travel between developers/sessions
+!ai-tooling/work/handover/**
+# <<< ai-tooling work/ <<<
+'@
+
+# path -> $true if it must be ignored, $false if it must be committable
+$gitignoreExpectations = [ordered]@{
+    'ai-tooling/work/scratch.md'                     = $true
+    'ai-tooling/work/plans/example.md'               = $true
+    'ai-tooling/work/reviews/example.md'             = $true
+    'ai-tooling/work/logs/ERRORS.md'                 = $true
+    'ai-tooling/work/.gitkeep'                       = $false
+    'ai-tooling/work/plans/.gitkeep'                 = $false
+    'ai-tooling/work/handover/.gitkeep'              = $false
+    'ai-tooling/work/handover/branches/main/handover.md'                 = $false
+    'ai-tooling/work/handover/branches/feature/x/archive/handover-1.md' = $false
+    'ai-tooling/work/handover/project-context.md'    = $false
+}
+
+# Runs `git check-ignore` and returns its exit code and stdout. Exit 0 means
+# ignored and 1 means not ignored. Anything else (typically 128: dubious
+# ownership, a broken worktree link, a corrupt index) is thrown with git's own
+# error text so the catch block below can report it.
+function Invoke-GitCheckIgnore {
+    param(
+        [Parameter(Mandatory)]
+        [string]$RelativePath,
+
+        [switch]$ShowRule
+    )
+
+    $arguments = @('-C', $Root, 'check-ignore', ($ShowRule ? '-v' : '-q'), '--no-index', '--', $RelativePath)
+
+    # Merge stderr so git's message can be shown. Capture everything before
+    # reading $LASTEXITCODE (piping into Select-Object -First clobbers it).
+    $output = @(& git @arguments 2>&1)
+    $exitCode = $LASTEXITCODE
+
+    $stderr = @($output | Where-Object { $_ -is [System.Management.Automation.ErrorRecord] } |
+        ForEach-Object { $_.ToString() })
+    $stdout = @($output | Where-Object { $_ -isnot [System.Management.Automation.ErrorRecord] } |
+        ForEach-Object { "$_" })
+
+    if ($exitCode -ne 0 -and $exitCode -ne 1) {
+        $exception = [System.InvalidOperationException]::new(
+            "git check-ignore exited with code $exitCode")
+        # Quote anything with spaces (e.g. 'OneDrive - Company') so the
+        # command can be pasted as-is.
+        $display = foreach ($argument in $arguments) {
+            ($argument -match '\s') ? "`"$argument`"" : $argument
+        }
+        $exception.Data['GitCommand'] = "git $($display -join ' ')"
+        $exception.Data['GitError'] = ($stderr -join [Environment]::NewLine)
+        throw $exception
+    }
+
+    return [pscustomobject]@{ ExitCode = $exitCode; Output = $stdout }
+}
+
+# Explains a failed .gitignore step without stopping setup. Fixing the cause
+# is left to the developer, so give them everything needed to do it.
+function Write-GitignoreStepWarning {
+    param(
+        [Parameter(Mandatory)]
+        [System.Management.Automation.ErrorRecord]$ErrorRecord
+    )
+
+    $exception = $ErrorRecord.Exception
+
+    # .NET calls such as [IO.File]::AppendAllText surface as a
+    # MethodInvocationException; report the real cause underneath.
+    while ($exception -is [System.Management.Automation.MethodInvocationException] -and
+        $null -ne $exception.InnerException) {
+        $exception = $exception.InnerException
+    }
+
+    $gitError = [string]$exception.Data['GitError']
+    $gitCommand = [string]$exception.Data['GitCommand']
+
+    Write-Host "WARN        .gitignore step skipped: $($exception.Message)"
+
+    if (-not [string]::IsNullOrWhiteSpace($gitError)) {
+        Write-Host "            git said:"
+
+        foreach ($line in $gitError -split "`r?`n") {
+            Write-Host "              $line"
+        }
+    }
+
+    if ($gitError -match 'dubious ownership') {
+        Write-Host "            Likely cause: git's safe.directory protection. The repository is owned by"
+        Write-Host "            a different user than the one running setup, which is common on OneDrive,"
+        Write-Host "            network shares and drives copied from another machine."
+        Write-Host "            Fix: if you trust this repository, mark it safe with the command git"
+        Write-Host "            printed above:"
+        Write-Host "              git config --global --add safe.directory '$($Root -replace '\\', '/')'"
+    }
+    elseif ($gitError -match 'not a git repository|gitdir|worktree') {
+        Write-Host "            Likely cause: the .git file or directory at the repository root is broken,"
+        Write-Host "            e.g. a worktree or submodule whose gitdir no longer exists."
+        Write-Host "            Fix: check the contents of '$((Get-RepoPath -Parts @('.git')))'; for a stale"
+        Write-Host "            worktree run 'git worktree prune' from the main checkout."
+    }
+    elseif ($exception -is [System.IO.IOException] -or $exception -is [System.UnauthorizedAccessException]) {
+        Write-Host "            Likely cause: .gitignore could not be written (read-only, locked by"
+        Write-Host "            another process, or a sync client such as OneDrive holding it)."
+        Write-Host "            Fix: close anything holding '$gitignorePath' and make it writable."
+    }
+    elseif (-not [string]::IsNullOrWhiteSpace($gitCommand)) {
+        Write-Host "            Fix: run the command below yourself to see the full error."
+    }
+    else {
+        Write-Host "            Error type: $($exception.GetType().FullName)"
+        Write-Host "            Fix: resolve the error above."
+    }
+
+    if (-not [string]::IsNullOrWhiteSpace($gitCommand)) {
+        Write-Host "            Reproduce with:"
+        Write-Host "              $gitCommand"
+    }
+
+    Write-Host "            Until this is fixed, session handovers (ai-tooling/work/handover/) may"
+    Write-Host "            not be committable. Rerun setup-ai-tooling.ps1 afterwards; every other"
+    Write-Host "            setup step below continues normally."
+}
+
+function Get-GitignoreMismatch {
+    $mismatches = @()
+
+    foreach ($path in $gitignoreExpectations.Keys) {
+        $ignored = (Invoke-GitCheckIgnore -RelativePath $path).ExitCode -eq 0
+
+        if ($ignored -ne $gitignoreExpectations[$path]) {
+            $expected = $gitignoreExpectations[$path] ? 'ignored' : 'committable'
+            $mismatches += "$path should be $expected"
+        }
+    }
+
+    # Emit items individually; callers wrap the result in @() to count it.
+    return $mismatches
+}
+
+# Git cannot re-include files inside an ignored directory, so if ai-tooling/
+# or ai-tooling/work/ is itself ignored, appending the managed block would
+# have no effect. Return the first rule that ignores a parent, or $null.
+# Parents are checked without a trailing slash (they exist on disk by now) so
+# that 'ai-tooling/work/*' is not mistaken for ignoring the folder itself.
+function Get-IgnoredParentRule {
+    foreach ($parent in @('ai-tooling', 'ai-tooling/work')) {
+        $result = Invoke-GitCheckIgnore -RelativePath $parent -ShowRule
+        $line = $result.Output | Select-Object -First 1
+
+        if ($result.ExitCode -eq 0 -and -not [string]::IsNullOrWhiteSpace($line)) {
+            $rule = ($line -split "`t")[0]
+
+            if ($rule -match '^(?<source>.*):(?<line>\d+):(?<pattern>.*)$') {
+                $rule = "'$($Matches.pattern)' ($($Matches.source) line $($Matches.line))"
+            }
+
+            return [pscustomobject]@{ Parent = $parent; Rule = $rule }
+        }
+    }
+
+    return $null
+}
+
+$gitignorePath = Get-RepoPath -Parts @('.gitignore')
+
+# Every git call and the .gitignore write are wrapped so that a git failure
+# (exit 128: dubious ownership on OneDrive/network shares, a broken worktree
+# link) or a locked .gitignore only skips this step with a warning, instead
+# of stopping setup before the instructions and adapter files are created.
+function Update-WorkGitignore {
+    if (-not (Get-Command git -ErrorAction SilentlyContinue)) {
+        Write-Host "WARN        git not found; cannot check .gitignore rules for ai-tooling/work/"
+    }
+    elseif (@(Get-GitignoreMismatch).Count -eq 0) {
+        Write-Host "EXISTS      .gitignore rules for ai-tooling/work/"
+    }
+    elseif ($null -ne ($ignoredParent = Get-IgnoredParentRule)) {
+        # Left to the developer: the fix means editing or removing one of their
+        # own rules, which setup does not do.
+        Write-Host "WARN        .gitignore NOT updated: the whole $($ignoredParent.Parent)/ folder is ignored by"
+        Write-Host "            $($ignoredParent.Rule)."
+        Write-Host "            Git cannot re-include files inside an ignored folder, so session handovers"
+        Write-Host "            (ai-tooling/work/handover/) and the work/ .gitkeep files cannot be committed,"
+        Write-Host "            and the signin/signoff skills will not carry context between developers."
+        Write-Host "            Narrow or remove that rule yourself (for example 'ai-tooling/work/*'),"
+        Write-Host "            then rerun setup-ai-tooling.ps1 to add the managed rules."
+    }
+    else {
+        $existing = ''
+
+        if (Test-Path -LiteralPath $gitignorePath -PathType Leaf) {
+            $existing = Get-Content -LiteralPath $gitignorePath -Raw
+
+            if ($null -eq $existing) {
+                $existing = ''
+            }
+        }
+
+        if ($existing.Contains($gitignoreBlockStart)) {
+            # The managed block is already there but something else (for example a
+            # later rule, or an ignored parent directory) overrides it. Do not keep
+            # appending copies; report what is wrong and let a human fix it.
+            Write-Host "WARN        .gitignore already contains the ai-tooling work/ block but rules still mismatch:"
+
+            foreach ($mismatch in @(Get-GitignoreMismatch)) {
+                Write-Host "              $mismatch"
+            }
+        }
+        else {
+            $prefix = ''
+
+            if ($existing.Length -gt 0) {
+                $prefix = $existing.EndsWith("`n") ? "`n" : "`n`n"
+            }
+
+            $newline = $existing.Contains("`r`n") ? "`r`n" : "`n"
+            $text = ($prefix + $gitignoreBlock + "`n") -replace "`r?`n", $newline
+
+            [System.IO.File]::AppendAllText(
+                $gitignorePath,
+                $text,
+                [System.Text.UTF8Encoding]::new($false)
+            )
+
+            Write-Host "UPDATE      .gitignore (appended ai-tooling work/ rules)"
+
+            $remaining = @(Get-GitignoreMismatch)
+
+            foreach ($mismatch in $remaining) {
+                Write-Host "WARN        still mismatched after update: $mismatch"
+            }
+
+            if ($remaining.Count -gt 0) {
+                Write-Host "            Another ignore source may be overriding the managed rules, such as a"
+                Write-Host "            nested .gitignore or .git/info/exclude. Run validate-ai-tooling.ps1 to see"
+                Write-Host "            which rule, and fix it by hand."
+            }
+        }
+    }
+}
+
+try {
+    Update-WorkGitignore
+}
+catch {
+    Write-GitignoreStepWarning -ErrorRecord $_
+}
+
+# ---------------------------------------------------------------------------
+# Canonical instructions
+# ---------------------------------------------------------------------------
+
+New-FileIfMissing `
+    -Parts @('ai-tooling', 'instructions.md') `
+    -Content @'
+# Repository AI Instructions
+
+This repository stores shared AI tooling under `ai-tooling/`.
+
+## Canonical locations
+
+- Agents: `ai-tooling/agents/`
+- Skills: `ai-tooling/skills/`
+- Documentation: `ai-tooling/docs/`
+- Operational documentation: `ai-tooling/docs/operations/`
+- Reference documentation: `ai-tooling/docs/reference/`
+- Scripts: `ai-tooling/scripts/`
+- Templates: `ai-tooling/templates/`
+- Working state: `ai-tooling/work/`
+
+## Rules
+
+1. Treat `ai-tooling/` as the canonical source of shared AI instructions.
+2. Do not duplicate canonical knowledge in vendor-specific configuration.
+3. Read relevant documentation before performing operational work.
+4. Check `ai-tooling/skills/` for reusable workflows before creating a new workflow.
+5. Check `ai-tooling/agents/` for specialized agent definitions.
+6. Store temporary AI-generated working artifacts under `ai-tooling/work/`.
+7. Use repository-relative paths in documentation and instructions.
+8. Do not assume permission to deploy or modify production systems.
+
+## Vendor adapters
+
+Vendor-specific files such as `CLAUDE.md`, `AGENTS.md`, and `GEMINI.md`
+are compatibility layers only.
+
+Canonical instructions belong under `ai-tooling/`.
+'@
+
+# ---------------------------------------------------------------------------
+# AGENTS.md
+#
+# Shared convention for Codex and other AGENTS.md-compatible tools.
+# ---------------------------------------------------------------------------
+
+New-FileIfMissing `
+    -Parts @('AGENTS.md') `
+    -Content @'
+# Repository Agent Instructions
+
+@ai-tooling/instructions.md
+
+Tools that expand `@` references — Claude Code and GitHub Copilot — load the
+canonical instructions from the line above automatically. Tools that do not:
+read `ai-tooling/instructions.md` before performing repository work.
+
+That file is the index of every skill, agent and document in this repository.
+
+Treat `ai-tooling/` as the source of truth. Do not duplicate canonical
+instructions in this file.
+'@
+
+# ---------------------------------------------------------------------------
+# Claude Code
+# ---------------------------------------------------------------------------
+
+New-FileIfMissing `
+    -Parts @('CLAUDE.md') `
+    -Content @'
+# Claude Code Instructions
+
+@ai-tooling/instructions.md
+
+The line above is an import, not a suggestion: Claude Code expands `@` paths at
+load time, so the canonical instructions are always in context. A path written
+inside backticks is deliberately *not* imported.
+
+Do not duplicate canonical instructions here. Claude-specific integration only.
+
+'@
+
+# ---------------------------------------------------------------------------
+# Claude Code — implementer agent
+# ---------------------------------------------------------------------------
+
+New-FileIfMissing `
+    -Parts @('.claude', 'agents', 'implementer.md') `
+    -Content @'
+---
+name: implementer
+description: Implements an agreed plan — from a plan doc in ai-tooling/work/plans/ or an inline brief — through to a verified, tested change in this project's own stack. Assumes planning consensus was already reached in the main session. Follows the two-track model (production vs. spike).
+tools: Read, Write, Edit, Glob, Grep, Bash, Task, TodoWrite
+color: blue
+---
+
+This is a thin adapter. The canonical definition for this agent lives at:
+
+`ai-tooling/agents/implementer.md`
+
+Read that file first and follow it exactly for the rest of this task. Do not duplicate its instructions here.
+'@
+
+# ---------------------------------------------------------------------------
+# Gemini CLI
+# ---------------------------------------------------------------------------
+
+New-FileIfMissing `
+    -Parts @('GEMINI.md') `
+    -Content @'
+# Repository AI Instructions
+
+@./ai-tooling/instructions.md
+'@
+
+# ---------------------------------------------------------------------------
+# GitHub Copilot
+# ---------------------------------------------------------------------------
+
+New-FileIfMissing `
+    -Parts @('.github', 'copilot-instructions.md') `
+    -Content @'
+# GitHub Copilot Repository Instructions
+
+@ai-tooling/instructions.md
+
+Copilot expands the `@` reference above and reads the file immediately. If a
+Copilot surface does not expand it, read `ai-tooling/instructions.md` before
+working in this repository — it is the index of every skill, agent and
+document.
+
+Do not duplicate canonical repository instructions here.
+
+'@
+
+# ---------------------------------------------------------------------------
+# Cursor
+# ---------------------------------------------------------------------------
+
+New-FileIfMissing `
+    -Parts @('.cursor', 'rules', 'ai-tooling.mdc') `
+    -Content @'
+---
+description: Canonical repository AI tooling and instructions
+alwaysApply: true
+---
+
+Read `ai-tooling/instructions.md` before working in this repository. It is the
+canonical index of every skill, agent and document.
+
+@ai-tooling/instructions.md
+
+Cursor resolves an `@` reference with its own tools rather than inlining the
+file, so the directive above is what makes this reliable — the reference only
+saves Cursor from having to locate the file.
+
+Treat `ai-tooling/` as the source of truth. Do not duplicate canonical
+instructions here.
+
+'@
+
+# ---------------------------------------------------------------------------
+# Windsurf
+# ---------------------------------------------------------------------------
+
+New-FileIfMissing `
+    -Parts @('.windsurf', 'rules', 'ai-tooling.md') `
+    -Content @'
+# Repository AI Tooling
+
+Read `ai-tooling/instructions.md` before modifying the repository. It is the
+canonical index of every skill, agent and document.
+
+Windsurf has no file-import mechanism, so this rule is a directive rather than
+a transclusion — unlike the Claude, Copilot and Gemini adapters, it depends on
+the agent choosing to open the file.
+
+Treat `ai-tooling/` as the source of truth. Do not duplicate canonical
+instructions here.
+
+'@
+
+# ---------------------------------------------------------------------------
+# Area indexes
+#
+# validate-ai-tooling.ps1 requires these and cross-checks them against the
+# filesystem, so setup must create them or a freshly scaffolded repository
+# fails validation immediately.
+# ---------------------------------------------------------------------------
+
+New-FileIfMissing `
+    -Parts @('ai-tooling', 'skills', 'README.md') `
+    -Content @'
+# Skills
+
+Reusable AI workflows. Each skill is a self-contained directory: a `SKILL.md`
+(front matter plus instructions) and any scripts or templates it needs.
+
+Only the front-matter `description` is loaded up front — that is how an agent
+decides a skill is relevant. The body and any sibling files are read on demand.
+
+## Available
+
+_No skills yet._
+
+Every skill must be listed here **and** in [`../instructions.md`](../instructions.md),
+linked to its `SKILL.md`. Validation fails otherwise.
+
+## Adding a skill
+
+Keep the `SKILL.md` body under 500 lines and push detail into sibling files it
+links to, one level deep. Write the `description` in the third person, stating
+both what the skill does and when to use it.
+
+If this repository has a `skill-style-guide.md`, follow it — it is normative.
+'@
+
+New-FileIfMissing `
+    -Parts @('ai-tooling', 'agents', 'README.md') `
+    -Content @'
+# Agents
+
+Canonical agent definitions. Vendor-specific agent files adapt to these rather
+than duplicating them.
+
+Planning belongs in the main session, where there is full context. Agents are
+for execution and for work whose intermediate output you do not need.
+
+## Roster
+
+_No agents yet._
+
+Every agent must be listed here **and** in [`../instructions.md`](../instructions.md),
+linked to its definition. Validation fails otherwise.
+'@
+
+New-FileIfMissing `
+    -Parts @('ai-tooling', 'docs', 'README.md') `
+    -Content @'
+# Documentation
+
+Reference material and runbooks that AI tools read while doing work.
+
+Each document carries `name` and `description` front matter, the same
+convention `SKILL.md` uses, so a document can be routed to without being
+opened.
+
+## `reference/`
+
+Relatively stable technical knowledge: architecture, conventions, schemas,
+APIs, terminology.
+
+_No reference documents yet._
+
+## `operations/`
+
+Operational procedures and runbooks. Create this directory along with the first
+runbook; it is deliberately not scaffolded empty.
+
+## Adding a document
+
+1. Name the file in lowercase kebab-case.
+2. Give it `name` and `description` front matter. The description decides
+   whether an agent opens the file — write it to answer "would this help with
+   my current task?"
+3. Add it to the relevant section above **and** to the documentation table in
+   [`../instructions.md`](../instructions.md). Both are enforced.
+'@
+
+# ---------------------------------------------------------------------------
+# AI tooling README
+# ---------------------------------------------------------------------------
+
+New-FileIfMissing `
+    -Parts @('ai-tooling', 'README.md') `
+    -Content @'
+# AI Tooling
+
+This directory contains the vendor-neutral AI tooling for this repository.
+
+## Purpose
+
+`ai-tooling/` is the canonical source of AI instructions, agents, skills,
+documentation, scripts, templates, and working artifacts.
+
+Vendor-specific files at the repository root or in vendor configuration
+directories act only as adapters to this directory.
+
+## Structure
+
+- `agents/` - canonical agent definitions
+- `docs/` - AI-accessible documentation
+- `docs/operations/` - operational procedures and runbooks
+- `docs/reference/` - reference material
+- `scripts/` - automation supporting AI workflows
+- `skills/` - reusable AI workflows
+- `templates/` - reusable templates
+- `work/` - temporary or environment-specific AI working artifacts
+
+## Design principles
+
+1. Vendor neutral.
+2. OS neutral.
+3. Architecture neutral.
+4. Repository-relative paths.
+5. No symlink dependency.
+6. No duplicated canonical instructions.
+7. Thin vendor adapters.
+'@
+
+# ---------------------------------------------------------------------------
+# Complete
+# ---------------------------------------------------------------------------
+
+Write-Host ""
+Write-Host "AI tooling initialization complete."
+Write-Host ""
+Write-Host "Repository:"
+Write-Host "  $Root"
+Write-Host ""
+Write-Host "Canonical:"
+Write-Host "  ai-tooling/instructions.md"
+Write-Host ""
+Write-Host "Adapters:"
+Write-Host "  AGENTS.md"
+Write-Host "  CLAUDE.md"
+Write-Host "  GEMINI.md"
+Write-Host "  .github/copilot-instructions.md"
+Write-Host "  .cursor/rules/ai-tooling.mdc"
+Write-Host "  .windsurf/rules/ai-tooling.md"
+Write-Host "  .claude/agents/implementer.md"
+Write-Host ""
+Write-Host "Session handovers (ai-tooling/work/handover/) are committed; commit"
+Write-Host "the .gitignore and .gitkeep changes above if any were made."
+Write-Host ""
+Write-Host "Run the validate-ai-tooling.ps1 script to validate the AI tooling setup."

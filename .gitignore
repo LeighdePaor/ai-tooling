@@ -1,0 +1,44 @@
+# >>> ai-tooling work/ (managed by setup-ai-tooling.ps1) >>>
+# AI working artifacts are per-run and not shared, except .gitkeep files and
+# session handovers. Git cannot re-include a file inside an excluded
+# directory, so subdirectories are re-included and their contents ignored.
+ai-tooling/work/*
+!ai-tooling/work/.gitkeep
+!ai-tooling/work/*/
+ai-tooling/work/*/**
+!ai-tooling/work/*/.gitkeep
+# Session handovers are committed so they travel between developers/sessions
+!ai-tooling/work/handover/**
+# <<< ai-tooling work/ <<<
+
+# IntelliJ / JetBrains IDEs
+.idea/
+*.iml
+*.ipr
+*.iws
+out/
+
+# VS Code
+.vscode/
+
+# Eclipse
+.project
+.classpath
+.settings/
+
+# macOS
+.DS_Store
+.AppleDouble
+.LSOverride
+
+# Windows
+Thumbs.db
+desktop.ini
+
+# Linux
+*~
+
+# Editor swap/backup files
+*.swp
+*.swo
+*.bak

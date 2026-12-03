@@ -1,0 +1,463 @@
+#Requires -Version 7.0
+
+<#
+.SYNOPSIS
+    Installs or updates a pinned release of open-ai-tooling's shared
+    ai-tooling/ content into this repository, under ai-tooling/core/.
+
+.DESCRIPTION
+    Vendors a specific GitHub release of the open-ai-tooling repository into
+    ai-tooling/core/ (agents, docs, skills, templates, instructions.md,
+    README.md, skill-style-guide.md). ai-tooling/local/ is repo-owned and is
+    never touched by this script. ai-tooling/version.json records exactly
+    which release and commit is installed, so every update is a deliberate,
+    reviewable change rather than a silently-floating reference to "latest".
+
+    This script also installs itself and check-ai-tooling-update.ps1 into
+    ai-tooling/scripts/ in this repository, so future updates don't require
+    re-fetching a bootstrap script from the web.
+
+    Requires the GitHub CLI (`gh`), authenticated against the source
+    repository.
+
+    Designed for:
+      - Windows x64 / ARM64
+      - macOS x64 / ARM64
+      - Linux x64 / ARM64
+
+    Requires PowerShell 7+ (pwsh).
+
+    Nothing is committed automatically. Review `git status` / `git diff`
+    after running, and commit the result yourself.
+
+.PARAMETER Root
+    Optional explicit repository root.
+
+    When omitted, the script first searches upward from its own directory
+    and then from the current working directory until it finds .git.
+
+.PARAMETER Version
+    The open-ai-tooling release tag to install (e.g. v1.2.0). Defaults to
+    the latest release.
+
+.PARAMETER Source
+    The GitHub "owner/repo" to install from.
+
+.EXAMPLE
+    pwsh ./ai-tooling/scripts/update-ai-tooling.ps1 -Source OWNER/REPOSITORY
+
+.EXAMPLE
+    pwsh ./ai-tooling/scripts/update-ai-tooling.ps1 -Version v1.2.0 -Source OWNER/REPOSITORY
+#>
+
+[CmdletBinding()]
+param(
+    [Parameter()]
+    [string]$Root,
+
+    [Parameter()]
+    [string]$Version,
+
+    [Parameter(Mandatory)]
+    [ValidateNotNullOrEmpty()]
+    [string]$Source
+)
+
+Set-StrictMode -Version Latest
+$ErrorActionPreference = 'Stop'
+
+# ---------------------------------------------------------------------------
+# Repository root discovery (same convention as setup-ai-tooling.ps1)
+# ---------------------------------------------------------------------------
+
+function Find-GitRepositoryRoot {
+    param(
+        [Parameter(Mandatory)]
+        [string]$StartPath
+    )
+
+    $current = [System.IO.Path]::GetFullPath($StartPath)
+
+    if (Test-Path -LiteralPath $current -PathType Leaf) {
+        $current = Split-Path -Parent $current
+    }
+
+    while ($true) {
+        $gitPath = Join-Path -Path $current -ChildPath '.git'
+
+        # .git can be:
+        #   - a directory for a normal Git repository
+        #   - a file for a Git worktree/submodule
+        if (Test-Path -LiteralPath $gitPath) {
+            return $current
+        }
+
+        $parent = [System.IO.Directory]::GetParent($current)
+
+        if ($null -eq $parent) {
+            return $null
+        }
+
+        $current = $parent.FullName
+    }
+}
+
+function Resolve-RepositoryRoot {
+    param(
+        [Parameter()]
+        [string]$ExplicitRoot
+    )
+
+    if (-not [string]::IsNullOrWhiteSpace($ExplicitRoot)) {
+        $candidate = [System.IO.Path]::GetFullPath($ExplicitRoot)
+
+        if (-not (Test-Path -LiteralPath $candidate -PathType Container)) {
+            throw "Specified repository root does not exist: $candidate"
+        }
+
+        return $candidate
+    }
+
+    if (-not [string]::IsNullOrWhiteSpace($PSScriptRoot)) {
+        $discovered = Find-GitRepositoryRoot -StartPath $PSScriptRoot
+
+        if ($null -ne $discovered) {
+            return $discovered
+        }
+    }
+
+    $discovered = Find-GitRepositoryRoot -StartPath (Get-Location).Path
+
+    if ($null -ne $discovered) {
+        return $discovered
+    }
+
+    throw @"
+Unable to determine the Git repository root.
+
+The script searched upward for a .git directory or file but none was found.
+
+Run this script from somewhere inside a Git repository, or specify the
+repository root explicitly:
+
+  pwsh ./update-ai-tooling.ps1 -Root <repository-path>
+"@
+}
+
+$Root = Resolve-RepositoryRoot -ExplicitRoot $Root
+
+# ---------------------------------------------------------------------------
+# Preconditions
+# ---------------------------------------------------------------------------
+
+if (-not (Get-Command gh -ErrorAction SilentlyContinue)) {
+    throw @"
+The GitHub CLI (gh) is required and was not found on PATH.
+
+Install it from https://cli.github.com/ and run 'gh auth login' before
+retrying.
+"@
+}
+
+gh auth status *> $null
+
+if ($LASTEXITCODE -ne 0) {
+    throw "The GitHub CLI is not authenticated. Run 'gh auth login' and retry."
+}
+
+# ---------------------------------------------------------------------------
+# Resolve the target release
+# ---------------------------------------------------------------------------
+
+if ([string]::IsNullOrWhiteSpace($Version)) {
+    $Version = gh release view --repo $Source --json tagName -q '.tagName'
+
+    if ($LASTEXITCODE -ne 0 -or [string]::IsNullOrWhiteSpace($Version)) {
+        throw "Unable to determine the latest release of $Source."
+    }
+}
+
+Write-Host ""
+Write-Host "Source:"
+Write-Host "  $Source"
+Write-Host "Target version:"
+Write-Host "  $Version"
+Write-Host ""
+
+# ---------------------------------------------------------------------------
+# Fetch the release into a temporary clone
+# ---------------------------------------------------------------------------
+
+$tempDir = Join-Path -Path ([System.IO.Path]::GetTempPath()) -ChildPath ([System.Guid]::NewGuid())
+$commit = $null
+
+try {
+    Write-Host "Fetching $Version..."
+
+    gh repo clone $Source $tempDir -- --depth 1 --branch $Version --quiet
+
+    if ($LASTEXITCODE -ne 0) {
+        throw "Unable to clone $Source at $Version. Check the tag exists and gh is authenticated against this repository."
+    }
+
+    $commit = git -C $tempDir rev-parse HEAD
+
+    if ($LASTEXITCODE -ne 0) {
+        throw "Unable to resolve the commit for $Version."
+    }
+
+    $sourceAiTooling = Join-Path -Path $tempDir -ChildPath 'ai-tooling'
+
+    if (-not (Test-Path -LiteralPath $sourceAiTooling -PathType Container)) {
+        throw "Expected an ai-tooling/ directory in $Source at $Version but found none."
+    }
+
+    # -------------------------------------------------------------------
+    # Vendor the shareable content into ai-tooling/core/
+    #
+    # Deliberately excludes scripts/ and work/: scripts/ manages
+    # open-ai-tooling's own repo, not consumers (this script and
+    # check-ai-tooling-update.ps1 are installed separately, below);
+    # work/ is always repo-local, never vendored content.
+    # -------------------------------------------------------------------
+
+    $vendoredItems = @(
+        'agents',
+        'docs',
+        'skills',
+        'templates',
+        'instructions.md',
+        'README.md',
+        'skill-style-guide.md'
+    )
+
+    $corePath = Join-Path -Path $Root -ChildPath 'ai-tooling/core'
+
+    if (Test-Path -LiteralPath $corePath) {
+        Remove-Item -LiteralPath $corePath -Recurse -Force
+    }
+
+    $null = New-Item -ItemType Directory -Path $corePath -Force
+
+    foreach ($item in $vendoredItems) {
+        $sourceItem = Join-Path -Path $sourceAiTooling -ChildPath $item
+
+        if (-not (Test-Path -LiteralPath $sourceItem)) {
+            continue
+        }
+
+        Copy-Item -LiteralPath $sourceItem -Destination $corePath -Recurse -Force
+    }
+
+    Write-Host "CREATE  ai-tooling/core/ (vendored from $Version)"
+
+    # -------------------------------------------------------------------
+    # Install the management scripts alongside core/, not inside it —
+    # these manage the vendoring, they are not vendored content themselves.
+    # -------------------------------------------------------------------
+
+    $scriptsPath = Join-Path -Path $Root -ChildPath 'ai-tooling/scripts'
+    $null = New-Item -ItemType Directory -Path $scriptsPath -Force
+
+    foreach ($scriptName in @('update-ai-tooling.ps1', 'check-ai-tooling-update.ps1')) {
+        $sourceScript = Join-Path -Path $sourceAiTooling -ChildPath "scripts/$scriptName"
+
+        if (Test-Path -LiteralPath $sourceScript) {
+            $destScript = Join-Path -Path $scriptsPath -ChildPath $scriptName
+            Copy-Item -LiteralPath $sourceScript -Destination $destScript -Force
+
+            # Defense in depth: if this repo is synced through something that
+            # tags files as downloaded from the internet (e.g. certain cloud
+            # sync clients), Windows' RemoteSigned policy would otherwise
+            # refuse to run these as unsigned scripts. Copies made via git
+            # clone are not marked this way, so this is normally a no-op.
+            if ($IsWindows) {
+                Unblock-File -LiteralPath $destScript -ErrorAction SilentlyContinue
+            }
+
+            Write-Host "CREATE  ai-tooling/scripts/$scriptName"
+        }
+    }
+}
+finally {
+    if (Test-Path -LiteralPath $tempDir) {
+        Remove-Item -LiteralPath $tempDir -Recurse -Force
+    }
+}
+
+# ---------------------------------------------------------------------------
+# Scaffold ai-tooling/local/ — repo-owned, never overwritten
+# ---------------------------------------------------------------------------
+
+$localPath = Join-Path -Path $Root -ChildPath 'ai-tooling/local'
+$null = New-Item -ItemType Directory -Path $localPath -Force
+
+$localInstructions = Join-Path -Path $localPath -ChildPath 'instructions.md'
+
+if (-not (Test-Path -LiteralPath $localInstructions)) {
+    Set-Content -LiteralPath $localInstructions -Encoding utf8NoBOM -NoNewline -Value @'
+# Local AI Instructions
+
+Repository-specific AI instructions that supplement the shared instructions
+vendored from open-ai-tooling under `ai-tooling/core/instructions.md`.
+
+Every adapter (CLAUDE.md, AGENTS.md, etc.) reads `ai-tooling/core/instructions.md`
+first, then this file. Local instructions supplement the core instructions —
+they do not replace them.
+
+Do not edit anything under `ai-tooling/core/`; it is overwritten on every
+update. Put repository-specific rules, conventions, and exceptions here
+instead.
+'@
+    Write-Host "CREATE  ai-tooling/local/instructions.md"
+}
+else {
+    Write-Host "EXISTS  ai-tooling/local/instructions.md"
+}
+
+# ---------------------------------------------------------------------------
+# Adapter files — point at both core/ and local/ instructions
+# ---------------------------------------------------------------------------
+
+function New-AdapterFileIfMissing {
+    param(
+        [Parameter(Mandatory)]
+        [string]$RelativePath,
+
+        [Parameter(Mandatory)]
+        [string]$Content
+    )
+
+    $path = Join-Path -Path $Root -ChildPath $RelativePath
+
+    if (Test-Path -LiteralPath $path) {
+        Write-Host "EXISTS  $RelativePath"
+        return
+    }
+
+    $parent = Split-Path -Parent $path
+
+    if (-not (Test-Path -LiteralPath $parent)) {
+        $null = New-Item -ItemType Directory -Path $parent -Force
+    }
+
+    Set-Content -LiteralPath $path -Encoding utf8NoBOM -NoNewline -Value $Content
+    Write-Host "CREATE  $RelativePath"
+}
+
+New-AdapterFileIfMissing -RelativePath 'AGENTS.md' -Content @'
+# Repository Agent Instructions
+
+@ai-tooling/core/instructions.md
+@ai-tooling/local/instructions.md
+
+Core instructions are vendored from open-ai-tooling; local instructions are
+specific to this repository and supplement — never replace — the core ones.
+
+Tools that expand `@` references — Claude Code and GitHub Copilot — load both
+files automatically. Tools that do not: read `ai-tooling/core/instructions.md`
+first, then `ai-tooling/local/instructions.md`.
+
+Do not duplicate canonical instructions in this file.
+'@
+
+New-AdapterFileIfMissing -RelativePath 'CLAUDE.md' -Content @'
+# Claude Code Instructions
+
+@ai-tooling/core/instructions.md
+@ai-tooling/local/instructions.md
+
+Core instructions are vendored from open-ai-tooling; local instructions are
+specific to this repository and supplement — never replace — the core ones.
+
+Both lines are imports, not suggestions: Claude Code expands `@` paths at load
+time. A path written inside backticks is deliberately *not* imported.
+
+Do not duplicate shared instructions in this file.
+'@
+
+New-AdapterFileIfMissing -RelativePath 'GEMINI.md' -Content @'
+# Repository AI Instructions
+
+@./ai-tooling/core/instructions.md
+@./ai-tooling/local/instructions.md
+'@
+
+New-AdapterFileIfMissing -RelativePath '.github/copilot-instructions.md' -Content @'
+# GitHub Copilot Repository Instructions
+
+@ai-tooling/core/instructions.md
+@ai-tooling/local/instructions.md
+
+Core instructions are vendored from open-ai-tooling; local instructions are
+specific to this repository and supplement — never replace — the core ones.
+
+Copilot expands `@` references and reads the files immediately. If a Copilot
+surface does not expand them, read `ai-tooling/core/instructions.md` first,
+then `ai-tooling/local/instructions.md`.
+'@
+
+New-AdapterFileIfMissing -RelativePath '.cursor/rules/ai-tooling.mdc' -Content @'
+---
+description: Canonical repository AI tooling and instructions
+alwaysApply: true
+---
+
+Read `ai-tooling/core/instructions.md` first, then
+`ai-tooling/local/instructions.md`. Local instructions supplement the core
+ones; they never replace them.
+
+@ai-tooling/core/instructions.md
+@ai-tooling/local/instructions.md
+
+Cursor resolves an `@` reference with its own tools rather than inlining the
+file, so the directive above is what makes this reliable.
+'@
+
+New-AdapterFileIfMissing -RelativePath '.windsurf/rules/ai-tooling.md' -Content @'
+# Repository AI Tooling
+
+Read `ai-tooling/core/instructions.md` first, then
+`ai-tooling/local/instructions.md`. Local instructions supplement the core
+ones; they never replace them.
+
+Windsurf has no file-import mechanism, so this rule is a directive rather than
+a transclusion — unlike the Claude, Copilot and Gemini adapters, it depends on
+the agent choosing to open the files.
+'@
+
+# ---------------------------------------------------------------------------
+# Version manifest
+# ---------------------------------------------------------------------------
+
+$versionPath = Join-Path -Path $Root -ChildPath 'ai-tooling/version.json'
+$previousVersion = $null
+
+if (Test-Path -LiteralPath $versionPath) {
+    $previousVersion = (Get-Content -LiteralPath $versionPath -Raw | ConvertFrom-Json).version
+}
+
+$manifest = [ordered]@{
+    source    = $Source
+    version   = $Version
+    commit    = $commit
+    updatedAt = (Get-Date).ToUniversalTime().ToString('yyyy-MM-ddTHH:mm:ssZ')
+}
+
+($manifest | ConvertTo-Json) | Set-Content -LiteralPath $versionPath -Encoding utf8NoBOM
+
+Write-Host ""
+
+if ($null -ne $previousVersion -and $previousVersion -ne $Version) {
+    Write-Host "Updated ai-tooling: $previousVersion -> $Version"
+}
+elseif ($null -ne $previousVersion) {
+    Write-Host "ai-tooling already at $Version (re-synced core/)."
+}
+else {
+    Write-Host "Installed ai-tooling $Version."
+}
+
+Write-Host "Commit: $commit"
+Write-Host ""
+Write-Host "Nothing has been committed. Review 'git status' and 'git diff' before committing."
