@@ -255,7 +255,11 @@ $requiredFiles = @(
     '.windsurf/rules/ai-tooling.md',
 
     # Agent adapters
-    '.claude/agents/implementer.md'
+    '.claude/agents/implementer.md',
+    '.claude/agents/critical-lens.md',
+
+    # Pre-commit secrets check (installed as a git hook by setup)
+    'ai-tooling/scripts/check-no-secrets.ps1'
 )
 
 # ---------------------------------------------------------------------------
@@ -334,7 +338,8 @@ foreach ($relative in $adapterChecks.Keys) {
 # ---------------------------------------------------------------------------
 
 $agentAdapterChecks = @{
-    '.claude/agents/implementer.md' = 'ai-tooling/agents/implementer.md'
+    '.claude/agents/implementer.md'   = 'ai-tooling/agents/implementer.md'
+    '.claude/agents/critical-lens.md' = 'ai-tooling/agents/critical-lens.md'
 }
 
 foreach ($relative in $agentAdapterChecks.Keys) {
@@ -1004,6 +1009,69 @@ if (Get-Command git -ErrorAction SilentlyContinue) {
     }
     else {
         Pass 'ai-tooling/work/handover/ is not gitignored'
+    }
+}
+
+# ---------------------------------------------------------------------------
+# Pre-commit secrets hook
+#
+# setup-ai-tooling.ps1 installs it into the clone's hooks directory. That is
+# per-clone local state, not repository content, so a missing or stale hook
+# is a warning: a fresh clone must not fail validation.
+# ---------------------------------------------------------------------------
+
+$hookMarker = '# managed by setup-ai-tooling.ps1 (pre-commit secrets check)'
+$rerunSetup = 'Rerun ai-tooling/scripts/setup-ai-tooling.ps1 to install it.'
+
+if (Get-Command git -ErrorAction SilentlyContinue) {
+    $hooksPathOutput = @(git -C $Root config --get core.hooksPath 2>$null)
+    $configuredHooksPath = ($LASTEXITCODE -eq 0) ? ($hooksPathOutput | Select-Object -First 1) : $null
+
+    $hooksOutput = @(git -C $Root rev-parse --git-path hooks 2>&1)
+    $hooksExit = $LASTEXITCODE
+
+    if ($hooksExit -ne 0) {
+        $gitError = ($hooksOutput | ForEach-Object { "$_" }) -join ' '
+        Warn "could not locate the git hooks directory to check the pre-commit secrets hook: git rev-parse exited with code $hooksExit. git said: $gitError"
+    }
+    else {
+        $hooksDirectory = [string]($hooksOutput | Select-Object -First 1)
+
+        if (-not [System.IO.Path]::IsPathRooted($hooksDirectory)) {
+            $hooksDirectory = Join-Path -Path $Root -ChildPath $hooksDirectory
+        }
+
+        $hookPath = Join-Path -Path $hooksDirectory -ChildPath 'pre-commit'
+        $hookCopy = Join-Path -Path $hooksDirectory -ChildPath 'ai-tooling-check-no-secrets.ps1'
+        $hookContent = (Test-Path -LiteralPath $hookPath -PathType Leaf) ?
+            [string](Get-Content -LiteralPath $hookPath -Raw) : $null
+
+        if ($null -eq $hookContent) {
+            $where = [string]::IsNullOrWhiteSpace($configuredHooksPath) ? '' : " (core.hooksPath is '$configuredHooksPath'; setup does not write there, add the check to that hook by hand)"
+            Warn "commits are not checked for secrets: no pre-commit hook is installed$where. $rerunSetup"
+        }
+        elseif ($hookContent.Contains($hookMarker)) {
+            $source = Get-RepoPath -RelativePath 'ai-tooling/scripts/check-no-secrets.ps1'
+
+            if (-not (Test-Path -LiteralPath $hookCopy -PathType Leaf)) {
+                Warn "the pre-commit secrets hook is installed but its script copy is missing, so every commit is refused. $rerunSetup"
+            }
+            elseif ((Test-Path -LiteralPath $source -PathType Leaf) -and
+                ((Get-Content -LiteralPath $source -Raw) -replace "`r`n", "`n") -cne
+                ((Get-Content -LiteralPath $hookCopy -Raw) -replace "`r`n", "`n")) {
+                Warn 'the pre-commit secrets hook runs an older copy of check-no-secrets.ps1. Rerun ai-tooling/scripts/setup-ai-tooling.ps1 to update it.'
+            }
+            else {
+                Pass 'pre-commit secrets hook is installed and current'
+            }
+        }
+        elseif ($hookContent.Contains('check-no-secrets.ps1')) {
+            Pass 'pre-commit hook (not managed by setup) calls check-no-secrets.ps1'
+        }
+        else {
+            Warn ("commits are not checked for secrets: a pre-commit hook exists but does not call check-no-secrets.ps1, and setup will not overwrite it. " +
+                'Add this line to it: pwsh -NoLogo -NoProfile -NonInteractive -File ai-tooling/scripts/check-no-secrets.ps1 || exit 1')
+        }
     }
 }
 

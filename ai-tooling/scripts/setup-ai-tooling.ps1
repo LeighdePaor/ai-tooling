@@ -548,6 +548,217 @@ catch {
 }
 
 # ---------------------------------------------------------------------------
+# Pre-commit secrets hook
+#
+# A git hook, not an assistant-specific hook, so it covers commits made by a
+# person and by every AI assistant alike. It runs a copy of
+# check-no-secrets.ps1 kept next to the hook in the hooks directory, so it
+# works on every branch, including ones created before the script existed.
+#
+# The hook lives in .git/hooks/ (per clone, not committed), so each developer
+# runs setup once. Setup never overwrites a pre-commit hook it did not write,
+# and never writes into a core.hooksPath directory: that is usually a tracked
+# folder owned by a hook manager (husky, pre-commit). In both cases it prints
+# the line to add by hand instead.
+# ---------------------------------------------------------------------------
+
+$hookMarker = '# managed by setup-ai-tooling.ps1 (pre-commit secrets check)'
+$hookScriptName = 'ai-tooling-check-no-secrets.ps1'
+$hookManualLine = 'pwsh -NoLogo -NoProfile -NonInteractive -File ai-tooling/scripts/check-no-secrets.ps1 || exit 1'
+
+$preCommitHook = @'
+#!/bin/sh
+# managed by setup-ai-tooling.ps1 (pre-commit secrets check)
+#
+# Refuses a commit whose staged changes add a credential-shaped string.
+# Runs a copy of ai-tooling/scripts/check-no-secrets.ps1 kept next to this
+# hook, so it works on every branch. Rerun setup-ai-tooling.ps1 to update it;
+# delete this file and ai-tooling-check-no-secrets.ps1 beside it to remove it.
+
+script=$(git rev-parse --git-path hooks/ai-tooling-check-no-secrets.ps1) || exit 2
+
+if ! command -v pwsh >/dev/null 2>&1; then
+    echo "pre-commit: commit refused - the secrets check needs PowerShell 7 (pwsh), which is not on PATH." >&2
+    echo "pre-commit: install it from https://aka.ms/powershell and commit again." >&2
+    exit 1
+fi
+
+if [ ! -f "$script" ]; then
+    echo "pre-commit: commit refused - the secrets check script is missing: $script" >&2
+    echo "pre-commit: rerun ai-tooling/scripts/setup-ai-tooling.ps1 to restore it." >&2
+    exit 1
+fi
+
+exec pwsh -NoLogo -NoProfile -NonInteractive -File "$script"
+'@
+
+# Runs git in the repository and returns its exit code and stdout. Exit codes
+# outside -AllowedExitCodes are thrown with git's own error text.
+function Invoke-SetupGit {
+    param(
+        [Parameter(Mandatory)]
+        [string[]]$Arguments,
+
+        [int[]]$AllowedExitCodes = @(0)
+    )
+
+    $fullArguments = @('-C', $Root) + $Arguments
+    $output = @(& git @fullArguments 2>&1)
+    $exitCode = $LASTEXITCODE
+
+    if ($AllowedExitCodes -notcontains $exitCode) {
+        $stderr = @($output | Where-Object { $_ -is [System.Management.Automation.ErrorRecord] } |
+            ForEach-Object { $_.ToString() })
+        $display = foreach ($argument in $fullArguments) {
+            ($argument -match '\s') ? "`"$argument`"" : $argument
+        }
+        $exception = [System.InvalidOperationException]::new(
+            "git $($Arguments[0]) exited with code $exitCode")
+        $exception.Data['GitCommand'] = "git $($display -join ' ')"
+        $exception.Data['GitError'] = ($stderr -join [Environment]::NewLine)
+        throw $exception
+    }
+
+    $stdout = @($output | Where-Object { $_ -isnot [System.Management.Automation.ErrorRecord] } |
+        ForEach-Object { "$_" })
+
+    return [pscustomobject]@{ ExitCode = $exitCode; Output = $stdout }
+}
+
+function Write-ManualHookInstruction {
+    param(
+        [Parameter(Mandatory)]
+        [string]$HookPath
+    )
+
+    Write-Host "            To add the secrets check yourself, add this line to"
+    Write-Host "            $HookPath"
+    Write-Host "            before anything that should run only after it passes:"
+    Write-Host "              $hookManualLine"
+}
+
+# Writes a file with LF line endings and no BOM, as /bin/sh needs, and
+# reports CREATE, UPDATE or EXISTS.
+function Set-HookFile {
+    param(
+        [Parameter(Mandatory)]
+        [string]$Path,
+
+        [Parameter(Mandatory)]
+        [string]$Content,
+
+        [Parameter(Mandatory)]
+        [string]$DisplayPath
+    )
+
+    $Content = $Content -replace "`r`n", "`n"
+    $exists = Test-Path -LiteralPath $Path -PathType Leaf
+
+    if ($exists -and (Get-Content -LiteralPath $Path -Raw) -ceq $Content) {
+        Write-Host "EXISTS      $DisplayPath"
+        return
+    }
+
+    [System.IO.File]::WriteAllText($Path, $Content, [System.Text.UTF8Encoding]::new($false))
+    Write-Host "$($exists ? 'UPDATE     ' : 'CREATE FILE') $DisplayPath"
+}
+
+function Install-PreCommitHook {
+    if (-not (Get-Command git -ErrorAction SilentlyContinue)) {
+        Write-Host "WARN        git not found; pre-commit secrets hook not installed"
+        return
+    }
+
+    # Exit 1 means core.hooksPath is unset, which is the normal case.
+    $hooksPathSetting = Invoke-SetupGit -Arguments @('config', '--get', 'core.hooksPath') -AllowedExitCodes @(0, 1)
+    $configuredHooksPath = $hooksPathSetting.Output | Select-Object -First 1
+
+    if ($hooksPathSetting.ExitCode -eq 0 -and -not [string]::IsNullOrWhiteSpace($configuredHooksPath)) {
+        Write-Host "WARN        pre-commit secrets hook NOT installed: core.hooksPath is set to '$configuredHooksPath'."
+        Write-Host "            That folder is usually tracked or owned by a hook manager (husky, pre-commit),"
+        Write-Host "            so setup does not write there."
+        Write-ManualHookInstruction -HookPath "$configuredHooksPath/pre-commit"
+        return
+    }
+
+    $hooksDirectory = (Invoke-SetupGit -Arguments @('rev-parse', '--git-path', 'hooks')).Output | Select-Object -First 1
+
+    if (-not [System.IO.Path]::IsPathRooted($hooksDirectory)) {
+        $hooksDirectory = Join-Path -Path $Root -ChildPath $hooksDirectory
+    }
+
+    $hooksDirectory = [System.IO.Path]::GetFullPath($hooksDirectory)
+    $displayDirectory = ([System.IO.Path]::GetRelativePath($Root, $hooksDirectory)) -replace '\\', '/'
+    $hookPath = Join-Path -Path $hooksDirectory -ChildPath 'pre-commit'
+
+    if ((Test-Path -LiteralPath $hookPath -PathType Leaf) -and
+        -not (Get-Content -LiteralPath $hookPath -Raw).Contains($hookMarker)) {
+        Write-Host "WARN        pre-commit secrets hook NOT installed: $displayDirectory/pre-commit already"
+        Write-Host "            exists and was not written by setup, so it is left untouched."
+        Write-ManualHookInstruction -HookPath "$displayDirectory/pre-commit"
+        return
+    }
+
+    $null = New-Item -ItemType Directory -Path $hooksDirectory -Force
+
+    $sourceScript = Join-Path -Path $PSScriptRoot -ChildPath 'check-no-secrets.ps1'
+    $scriptContent = Get-Content -LiteralPath $sourceScript -Raw
+
+    Set-HookFile `
+        -Path (Join-Path -Path $hooksDirectory -ChildPath $hookScriptName) `
+        -Content $scriptContent `
+        -DisplayPath "$displayDirectory/$hookScriptName"
+
+    Set-HookFile `
+        -Path $hookPath `
+        -Content $preCommitHook `
+        -DisplayPath "$displayDirectory/pre-commit (secrets check)"
+
+    # Git for Windows runs hooks without an executable bit; elsewhere it is
+    # required, and git silently skips a hook that lacks it.
+    if (-not $IsWindows) {
+        & chmod 755 -- $hookPath
+
+        if ($LASTEXITCODE -ne 0) {
+            Write-Host "WARN        could not make $displayDirectory/pre-commit executable; run: chmod +x '$hookPath'"
+        }
+    }
+}
+
+try {
+    Install-PreCommitHook
+}
+catch {
+    $exception = $_.Exception
+
+    while ($exception -is [System.Management.Automation.MethodInvocationException] -and
+        $null -ne $exception.InnerException) {
+        $exception = $exception.InnerException
+    }
+
+    Write-Host "WARN        pre-commit secrets hook step skipped: $($exception.Message)"
+
+    $gitError = [string]$exception.Data['GitError']
+    $gitCommand = [string]$exception.Data['GitCommand']
+
+    foreach ($line in ($gitError -split "`r?`n" | Where-Object { $_ })) {
+        Write-Host "              git said: $line"
+    }
+
+    if ($gitError -match 'dubious ownership') {
+        Write-Host "            Likely cause: git's safe.directory protection; see the .gitignore warning"
+        Write-Host "            above for the fix."
+    }
+
+    if (-not [string]::IsNullOrWhiteSpace($gitCommand)) {
+        Write-Host "            Reproduce with:"
+        Write-Host "              $gitCommand"
+    }
+
+    Write-Host "            Commits are not checked for secrets until this is fixed and setup is rerun."
+}
+
+# ---------------------------------------------------------------------------
 # Canonical instructions
 # ---------------------------------------------------------------------------
 
@@ -647,6 +858,31 @@ color: blue
 This is a thin adapter. The canonical definition for this agent lives at:
 
 `ai-tooling/agents/implementer.md`
+
+Read that file first and follow it exactly for the rest of this task. Do not duplicate its instructions here.
+'@
+
+# ---------------------------------------------------------------------------
+# Claude Code — critical-lens agent
+#
+# The tools line is what holds this reviewer to read-only in Claude Code; the
+# canonical definition states the same limit as an instruction for every
+# other assistant.
+# ---------------------------------------------------------------------------
+
+New-FileIfMissing `
+    -Parts @('.claude', 'agents', 'critical-lens.md') `
+    -Content @'
+---
+name: critical-lens
+description: Independent, read-only review of a change against its agreed plan, acceptance criteria, security baseline and this project's conventions. Use before a PR or gate, after implementer finishes, or whenever behaviour-changing work needs the independent review instructions.md requires. Returns findings with severity, evidence and a PASS/FAIL gate verdict; never edits anything.
+tools: Read, Grep, Glob, Bash
+color: red
+---
+
+This is a thin adapter. The canonical definition for this agent lives at:
+
+`ai-tooling/agents/critical-lens.md`
 
 Read that file first and follow it exactly for the rest of this task. Do not duplicate its instructions here.
 '@
@@ -879,6 +1115,10 @@ Write-Host "  .github/copilot-instructions.md"
 Write-Host "  .cursor/rules/ai-tooling.mdc"
 Write-Host "  .windsurf/rules/ai-tooling.md"
 Write-Host "  .claude/agents/implementer.md"
+Write-Host "  .claude/agents/critical-lens.md"
+Write-Host ""
+Write-Host "Local git hook (per clone, not committed):"
+Write-Host "  pre-commit secrets check (ai-tooling/scripts/check-no-secrets.ps1)"
 Write-Host ""
 Write-Host "Session handovers (ai-tooling/work/handover/) are committed; commit"
 Write-Host "the .gitignore and .gitkeep changes above if any were made."

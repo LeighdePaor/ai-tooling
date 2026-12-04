@@ -13,6 +13,8 @@ are read on demand, not pulled into every session.
   understanding of a request.
 - **[`gradle-verify`](gradle-verify/SKILL.md)** — runs a Gradle build/test/coverage cycle quietly and reports a terse
   `BUILD:`/`COVERAGE:` sentinel instead of raw build output. Use on any Gradle/JVM project.
+- **[`cve-remediation`](cve-remediation/SKILL.md)** — fixes a known-vulnerable dependency: the minimum fixed version,
+  direct or transitive pin, verified through the matching `<stack>-verify` skill, and proof from a re-run audit that the CVE is gone.
 - **[`skill-creation`](skill-creation/SKILL.md)** — scaffolds a new skill under `ai-tooling/skills/`, stamping it with its
   authoring LLM and a standing warning that fires on every future invocation of that skill.
 - **[`supply-chain-currency`](supply-chain-currency/SKILL.md)** — before pinning GitHub Actions or Terraform providers,
