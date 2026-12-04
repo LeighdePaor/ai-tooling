@@ -105,6 +105,16 @@ Index with fuller summaries: [`docs/README.md`](docs/README.md).
   unless covered by a documented allowlist.
 - Use applicable skills from `skills/` by default whenever a task
   matches an available skill, unless a higher-priority instruction overrides it.
+- When touching CI workflows, Terraform providers/locks, container bases, or
+  dependency overrides: follow [`skills/supply-chain-currency/SKILL.md`](skills/supply-chain-currency/SKILL.md).
+  Check latest **stable** Action/provider versions before writing pins; SHA-pin Actions;
+  prefer GA Terraform providers over `-beta` when the resource is GA; clear known
+  HIGH/CRITICAL findings rather than leaving scanners fail-open.
+- All durable cloud infrastructure must be declared in Terraform and recorded in
+  remote state for disaster recovery. Do not leave console / one-off CLI creates
+  unmanaged. When live resources are missing from HCL, follow
+  [`skills/terraform-dr/SKILL.md`](skills/terraform-dr/SKILL.md) (author → import →
+  plan clean). Prefer CI workload identity for apply/import over laptop login.
 - Use `uv`, not `pip` or `pip3`, for Python dependency work.
 - When asked to commit or push, include any pending changes under `ai-tooling/work/handover/`
   in that commit so the handover reaches the next developer or session.

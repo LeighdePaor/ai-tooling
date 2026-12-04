@@ -34,10 +34,10 @@
     Exit with a non-zero code when an update is available, for use in CI.
 
 .EXAMPLE
-    pwsh ./ai-tooling/scripts/check-ai-tooling-update.ps1 -Source OWNER/REPOSITORY
+    pwsh ./ai-tooling/scripts/check-ai-tooling-update.ps1 -Source LeighdePaor/ai-tooling
 
 .EXAMPLE
-    pwsh ./ai-tooling/scripts/check-ai-tooling-update.ps1 -Source OWNER/REPOSITORY -FailIfUpdateAvailable
+    pwsh ./ai-tooling/scripts/check-ai-tooling-update.ps1 -Source LeighdePaor/ai-tooling -FailIfUpdateAvailable
 #>
 
 [CmdletBinding()]

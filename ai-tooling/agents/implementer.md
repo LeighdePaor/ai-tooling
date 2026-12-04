@@ -38,6 +38,12 @@ target repo, not here. Before implementing:
 
 Keep changes minimal and focused — no premature abstraction. Use TodoWrite to track multi-step work.
 
+## Supply chain (when the plan touches CI / Terraform / images / lockfiles)
+
+Before writing version pins, follow `ai-tooling/skills/supply-chain-currency/SKILL.md`: verify
+latest stable GitHub Actions and Terraform providers, SHA-pin Actions, prefer GA providers over
+`-beta` when features are GA, and address HIGH/CRITICAL scanner findings in scope.
+
 ## Verification (production track)
 
 - Check `ai-tooling/skills/` for a `<stack>-verify` skill matching this project (e.g.
