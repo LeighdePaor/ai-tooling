@@ -49,6 +49,7 @@ repo/
 │   │
 │   ├── agents/
 │   │   ├── README.md           # roster + when-to-use table
+│   │   ├── critical-lens.md    # read-only independent reviewer
 │   │   └── implementer.md
 │   │
 │   ├── docs/
@@ -59,6 +60,7 @@ repo/
 │   │
 │   ├── scripts/
 │   │   ├── init.json
+│   │   ├── check-no-secrets.ps1  # pre-commit secrets check (setup installs the hook)
 │   │   ├── setup-ai-tooling.ps1
 │   │   ├── validate-ai-tooling.ps1
 │   │   ├── check-ai-tooling-update.ps1
@@ -66,6 +68,7 @@ repo/
 │   │
 │   ├── skills/
 │   │   ├── README.md           # skill index + the <stack>-verify contract
+│   │   ├── cve-remediation/
 │   │   ├── gradle-verify/
 │   │   ├── grill-me/
 │   │   ├── pr-summary/
@@ -129,7 +132,7 @@ current working directory is the repository root, or administrator/root privileg
 
 ---
 
-## Getting started
+# Getting started
 
 This section is for working **on this repository**. To **use** this tooling in a different project,
 see [Consuming this repository from another project](#consuming-this-repository-from-another-project).
@@ -177,7 +180,7 @@ Suitable for both local development and CI. Warnings do not currently fail valid
 
 ---
 
-## Consuming this repository from another project
+# Consuming this repository from another project
 
 Treat this repository as a **versioned dependency** — not something to copy by hand or track
 against `main`.
@@ -238,10 +241,10 @@ You need the [GitHub CLI](https://cli.github.com/) (`gh`), authenticated against
 Run this from your repository root, in `pwsh`:
 
 ```powershell
-& ([scriptblock]::Create((gh api repos/LeighdePaor/ai-tooling/contents/ai-tooling/scripts/update-ai-tooling.ps1 -H "Accept: application/vnd.github.raw" | Out-String))) -Source LeighdePaor/ai-tooling
+& ([scriptblock]::Create((gh api repos/OWNER/REPOSITORY/contents/ai-tooling/scripts/update-ai-tooling.ps1 -H "Accept: application/vnd.github.raw" | Out-String))) -Source OWNER/REPOSITORY
 ```
 
-Replace `LeighdePaor/ai-tooling` with the source repository that publishes this tooling.
+Replace `OWNER/REPOSITORY` with the source repository that publishes this tooling.
 
 This runs the installer straight from memory instead of saving it as a `.ps1` file first. That
 matters on Windows: a script *file* downloaded via a browser or `Invoke-WebRequest` is tagged as
@@ -265,7 +268,7 @@ To install a specific release instead of the latest, bootstrap with the one-line
 immediately re-run using the copy it just installed:
 
 ```powershell
-pwsh ./ai-tooling/scripts/update-ai-tooling.ps1 -Version v1.2.0 -Source LeighdePaor/ai-tooling
+pwsh ./ai-tooling/scripts/update-ai-tooling.ps1 -Version v1.2.0 -Source OWNER/REPOSITORY
 ```
 
 Nothing is committed automatically. Review `git status` / `git diff` and commit the result yourself.
@@ -278,7 +281,7 @@ you already downloaded before running it locally:
 
 ```powershell
 Unblock-File ./update-ai-tooling.ps1
-pwsh ./update-ai-tooling.ps1 -Source LeighdePaor/ai-tooling
+pwsh ./update-ai-tooling.ps1 -Source OWNER/REPOSITORY
 ```
 
 If that still fails, your organization's execution policy is enforced centrally (Group Policy) rather
@@ -299,7 +302,7 @@ gh auth status; $LASTEXITCODE            # should print 0
 ## Checking for updates
 
 ```powershell
-pwsh ./ai-tooling/scripts/check-ai-tooling-update.ps1 -Source LeighdePaor/ai-tooling
+pwsh ./ai-tooling/scripts/check-ai-tooling-update.ps1 -Source OWNER/REPOSITORY
 ```
 
 Read-only — it compares `ai-tooling/version.json` against the latest release and prints the exact
@@ -312,7 +315,7 @@ drifted behind.
 Review what changed upstream, then:
 
 ```powershell
-pwsh ./ai-tooling/scripts/update-ai-tooling.ps1 -Version v1.3.0 -Source LeighdePaor/ai-tooling
+pwsh ./ai-tooling/scripts/update-ai-tooling.ps1 -Version v1.3.0 -Source OWNER/REPOSITORY
 ```
 
 This re-vendors `ai-tooling/core/` entirely, updates `ai-tooling/version.json`, and leaves
@@ -326,7 +329,7 @@ dependency bump before committing it.
 
 ---
 
-## Contributing
+# Contributing
 
 The most important rule:
 
@@ -436,7 +439,7 @@ repository root to confirm Git-root discovery still works.
 
 ---
 
-## Pull request checklist
+# Pull request checklist
 
 - Shared instructions are under `ai-tooling/`, not duplicated between vendors.
 - **New skills, agents and documents are indexed in `ai-tooling/instructions.md` and their area README.**
@@ -456,7 +459,7 @@ repository root to confirm Git-root discovery still works.
 
 ---
 
-## Supported AI tools
+# Supported AI tools
 
 | Tool | Integration | Canonical instructions reach it by |
 | --- | --- | --- |
@@ -472,7 +475,7 @@ every vendor-specific feature has been abstracted into the common layer.
 
 ---
 
-## Summary
+# Summary
 
 ```text
                   ┌─────────────────────────┐
