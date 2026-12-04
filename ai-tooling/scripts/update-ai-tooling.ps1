@@ -44,10 +44,10 @@
     The GitHub "owner/repo" to install from.
 
 .EXAMPLE
-    pwsh ./ai-tooling/scripts/update-ai-tooling.ps1 -Source OWNER/REPOSITORY
+    pwsh ./ai-tooling/scripts/update-ai-tooling.ps1 -Source LeighdePaor/ai-tooling
 
 .EXAMPLE
-    pwsh ./ai-tooling/scripts/update-ai-tooling.ps1 -Version v1.2.0 -Source OWNER/REPOSITORY
+    pwsh ./ai-tooling/scripts/update-ai-tooling.ps1 -Version v1.2.0 -Source LeighdePaor/ai-tooling
 #>
 
 [CmdletBinding()]
