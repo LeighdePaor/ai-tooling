@@ -49,6 +49,7 @@ repo/
 │   │
 │   ├── agents/
 │   │   ├── README.md           # roster + when-to-use table
+│   │   ├── critical-lens.md    # read-only independent reviewer
 │   │   └── implementer.md
 │   │
 │   ├── docs/
@@ -59,6 +60,7 @@ repo/
 │   │
 │   ├── scripts/
 │   │   ├── init.json
+│   │   ├── check-no-secrets.ps1  # pre-commit secrets check (setup installs the hook)
 │   │   ├── setup-ai-tooling.ps1
 │   │   ├── validate-ai-tooling.ps1
 │   │   ├── check-ai-tooling-update.ps1
@@ -66,6 +68,7 @@ repo/
 │   │
 │   ├── skills/
 │   │   ├── README.md           # skill index + the <stack>-verify contract
+│   │   ├── cve-remediation/
 │   │   ├── gradle-verify/
 │   │   ├── grill-me/
 │   │   ├── pr-summary/

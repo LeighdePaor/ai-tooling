@@ -46,6 +46,7 @@ Reusable workflows. Full detail and the `<stack>-verify` contract: [`skills/READ
 
 | Skill | Use it when |
 | --- | --- |
+| [`cve-remediation`](skills/cve-remediation/SKILL.md) | A dependency audit, scanner or advisory reports a vulnerable dependency (CVE) — pins the minimum fixed version, verifies the build, proves the CVE is gone. |
 | [`gradle-verify`](skills/gradle-verify/SKILL.md) | You need a Gradle build/test/coverage run without burning context on build logs — reports a terse `BUILD:`/`COVERAGE:` sentinel. |
 | [`grill-me`](skills/grill-me/SKILL.md) | A request is ambiguous and you need to interview the user to consensus before planning. |
 | [`pr-summary`](skills/pr-summary/SKILL.md) | Writing a PR description or branch summary in the repository's established style. |
@@ -65,6 +66,7 @@ decision table: [`agents/README.md`](agents/README.md).
 
 | Agent | Use it when |
 | --- | --- |
+| [`critical-lens`](agents/critical-lens.md) | Behaviour-changing work needs its independent review — read-only; reports findings, open questions and a PASS/FAIL gate verdict against the plan. |
 | [`implementer`](agents/implementer.md) | An agreed plan exists (in `work/plans/<feature>.md` or inline) and needs building and verifying end-to-end. |
 
 ## Documentation
@@ -81,7 +83,7 @@ Index with fuller summaries: [`docs/README.md`](docs/README.md).
 | Path | Holds |
 | --- | --- |
 | [`templates/`](templates/) | Reusable output shapes: [`plan.md`](templates/plan.md), [`pr-summary.md`](templates/pr-summary.md), [`deploy-rollback.md`](templates/deploy-rollback.md), [`handover.md`](templates/handover.md) and [`project-context.md`](templates/project-context.md) (used by `signoff`). |
-| `scripts/` | Setup, validation and update automation. PowerShell 7+ (`pwsh`), cross-platform. |
+| `scripts/` | Setup, validation and update automation. PowerShell 7+ (`pwsh`), cross-platform. Includes `check-no-secrets.ps1`, which setup installs as a git pre-commit hook. |
 | `work/` | Per-run working artifacts, gitignored. Plans in `work/plans/`, review and traceability output in `work/reviews/`, error and build logs in `work/logs/`. Exception: `work/handover/` (session handover, see `signin`/`signoff`) is committed. |
 
 ## Operating rules
@@ -116,6 +118,9 @@ Index with fuller summaries: [`docs/README.md`](docs/README.md).
 - Use `uv`, not `pip` or `pip3`, for Python dependency work.
 - When asked to commit or push, include any pending changes under `ai-tooling/work/handover/`
   in that commit so the handover reaches the next developer or session.
+- Never commit with `--no-verify` to get past the pre-commit secrets check. If it refuses a
+  commit, remove the flagged value; only the user may mark a deliberate fake with
+  `pragma: allowlist secret`.
 
 ## Risk gates
 
@@ -142,9 +147,10 @@ Index with fuller summaries: [`docs/README.md`](docs/README.md).
 
 ## Review and traceability
 
-- Use independent review for behaviour-changing work; add security review for
-  auth, permissions, secrets, exposure, sensitive data handling, or
-  infrastructure.
+- Use independent review for behaviour-changing work — the
+  [`critical-lens`](agents/critical-lens.md) agent, whose blocker and high findings block the
+  gate until fixed or waived by the user; add security review for auth, permissions, secrets,
+  exposure, sensitive data handling, or infrastructure.
 - Reviewer output: findings first, then open questions, then a short summary.
   Write it to `work/reviews/review-<topic>-YYYY-MM-DD.md`.
 - If tests cannot run, say so and why.
