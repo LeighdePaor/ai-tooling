@@ -17,6 +17,8 @@ are read on demand, not pulled into every session.
   direct or transitive pin, verified through the matching `<stack>-verify` skill, and proof from a re-run audit that the CVE is gone.
 - **[`skill-creation`](skill-creation/SKILL.md)** — scaffolds a new skill under `ai-tooling/skills/`, stamping it with its
   authoring LLM and a standing warning that fires on every future invocation of that skill.
+- **[`review-feedback-loop`](review-feedback-loop/SKILL.md)** — harvests recurring review findings across human and AI
+  review channels, keeps only durable lessons, and promotes repeated patterns into coding or architecture rules.
 - **[`supply-chain-currency`](supply-chain-currency/SKILL.md)** — before pinning GitHub Actions or Terraform providers,
   check latest stable releases; SHA-pin Actions; prefer GA over `google-beta`; drive down HIGH/CRITICAL vulns.
 - **[`terraform-dr`](terraform-dr/SKILL.md)** — all durable cloud infrastructure must live in Terraform remote state
