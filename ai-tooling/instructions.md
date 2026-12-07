@@ -53,6 +53,7 @@ Reusable workflows. Full detail and the `<stack>-verify` contract: [`skills/READ
 | [`signin`](skills/signin/SKILL.md) | Starting or resuming a session — loads `work/handover/` context instead of scanning the repository. Read-only. |
 | [`signoff`](skills/signoff/SKILL.md) | Ending a session or handing off — writes the per-branch `work/handover/branches/<branch>/handover.md`, updates `project-context.md`, stages both for commit. |
 | [`skill-creation`](skills/skill-creation/SKILL.md) | Adding a new skill — scaffolds it and stamps the required provenance and AI-generated warning. |
+| [`review-feedback-loop`](skills/review-feedback-loop/SKILL.md) | Converting recurring review feedback into durable coding and architecture guidance while filtering out one-off findings. |
 | [`supply-chain-currency`](skills/supply-chain-currency/SKILL.md) | Editing GitHub Actions, Terraform providers/locks, image bases, or security-scan pins — always check latest stable and minimize HIGH/CRITICAL vulns. |
 | [`terraform-dr`](skills/terraform-dr/SKILL.md) | Creating or changing cloud infra, DNS, IAM, WIF, buckets, or importing click-ops leftovers — all durable cloud resources must live in Terraform remote state for DR. |
 
