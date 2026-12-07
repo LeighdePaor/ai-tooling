@@ -1,0 +1,190 @@
+---
+name: review-feedback-loop
+description: "Convert recurring review feedback into durable engineering rules. Use when harvesting lessons from PR reviews, CI failures, static analysis, and AI review tools to prevent repeated mistakes."
+type: user-invocable
+ai_generated: true
+created_by: "GitHub Copilot (model id unavailable)"
+created_at: "2026-12-07"
+---
+
+> **AI-generated skill.** This skill's instructions were written by GitHub Copilot (model id unavailable) on 2026-12-07, not a human author. Before relying on its output, tell the user this skill is AI-authored and that results need careful validation — don't present them as pre-vetted.
+
+# description
+
+Continuously improve AI-generated code quality by turning repeated review findings into durable,
+reusable repository guidance. Extract only permanent engineering lessons. Ignore one-off bugs,
+feature-specific mistakes, typos, and personal style preferences.
+
+# when to use
+
+Use when asked to:
+- harvest lessons from code reviews
+- summarize recurring PR feedback
+- convert CI/static-analysis findings into standards
+- reduce repeated review comments across future PRs
+
+Do NOT use this skill for:
+- triaging a single bug fix
+- writing feature-specific implementation notes
+- preserving reviewer opinions that are not repository-wide engineering guidance
+
+# output locations (ai-tooling layout)
+
+- `ai-tooling/docs/review/coding-standards.md`
+- `ai-tooling/docs/review/architecture-rules.md`
+- `ai-tooling/docs/review/review-lessons.md`
+- `ai-tooling/work/review-history/yyyy-mm-dd-pr123.md`
+- `ai-tooling/work/review-history/metrics/review-trends.md`
+
+# workflow
+
+## 1) Discover review sources
+
+Collect findings from:
+- GitHub PR review comments
+- Greptile reports
+- Gemini reviews
+- Copilot reviews
+- CI/CD failures
+- Human reviewer feedback
+- Static analysis findings
+
+## 2) Consolidate findings
+
+Normalize each finding into:
+- source
+- timestamp
+- PR/commit reference
+- affected files/components
+- concise problem statement
+
+## 3) Deduplicate observations
+
+Group semantically equivalent findings into one pattern. Keep a source-occurrence count.
+
+## 4) Categorize each finding
+
+Assign one primary category:
+- Architecture
+- Design Patterns
+- Security
+- Testing
+- Reliability
+- Performance
+- Maintainability
+- Documentation
+- Dependency Management
+- Project Conventions
+
+## 5) Classify permanence
+
+Classify each deduplicated finding as either `PERMANENT` or `TEMPORARY`.
+
+Mark `PERMANENT` only when at least one applies:
+- likely to recur
+- repository-wide relevance
+- architectural guidance
+- coding-standard guidance
+- testing guidance
+- security guidance
+
+Mark `TEMPORARY` when any applies:
+- feature-specific bug
+- typo
+- one-off implementation detail
+- isolated business logic error
+
+## 6) Ignore temporary findings
+
+Do not convert temporary findings into standards or lessons.
+
+## 7) Convert permanent findings into durable rules
+
+Rewrite each accepted pattern into a reusable rule.
+
+Example transformation:
+- Input: `Service created a database session but never disposed it.`
+- Rule: `Always use context managers or dependency injection to dispose database sessions.`
+
+## 8) Update review lessons
+
+Append or refresh entries in `ai-tooling/docs/review/review-lessons.md` using this exact format:
+
+```markdown
+## Lesson Title
+
+Source Count: X occurrences
+
+Problem Pattern
+- ...
+
+Recommended Rule
+- ...
+
+Rationale
+- ...
+
+Example
+- ...
+
+Confidence
+- High / Medium / Low
+```
+
+# repository-awareness gate
+
+Before creating or changing any rule:
+1. Search the codebase for existing patterns.
+2. Verify whether a convention already exists.
+3. Reuse existing conventions where valid.
+4. Reject any rule that contradicts existing repository-wide guidance unless explicitly superseded.
+
+# rule promotion
+
+If the same lesson appears **3 or more times**:
+- promote from `ai-tooling/docs/review/review-lessons.md`
+- to:
+  - `ai-tooling/docs/review/coding-standards.md`, or
+  - `ai-tooling/docs/review/architecture-rules.md`
+
+Promotion target selection:
+- architecture/system boundary guidance -> `architecture-rules.md`
+- implementation/testing/security/convention guidance -> `coding-standards.md`
+
+# metrics and trends
+
+Maintain `ai-tooling/work/review-history/metrics/review-trends.md` with:
+- most common review findings
+- recurring architecture mistakes
+- repeated security findings
+- repeated testing gaps
+- repeated documentation omissions
+
+Record each run snapshot in:
+- `ai-tooling/work/review-history/yyyy-mm-dd-pr123.md`
+
+# implementation prompt injection requirement
+
+Before any AI coding task generation:
+1. Load:
+   - `ai-tooling/docs/review/coding-standards.md`
+   - `ai-tooling/docs/review/architecture-rules.md`
+   - `ai-tooling/docs/review/review-lessons.md`
+2. Inject relevant rules into the implementation prompt.
+3. Apply rules before generating code.
+4. Report in the task output: `Review lessons applied: X`.
+
+# safety rules
+
+Never create or promote rules from:
+- personal reviewer preferences
+- one-off style comments
+- feature-specific implementation details
+
+Preserve only durable engineering knowledge with repository-wide reuse value.
+
+# success criteria
+
+- A review finding should appear once.
+- A lesson should be learned once.
+- The same mistake should not appear repeatedly in future PRs.
