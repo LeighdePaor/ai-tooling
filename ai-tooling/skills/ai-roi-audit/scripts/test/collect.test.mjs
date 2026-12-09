@@ -1,5 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 
@@ -27,6 +29,20 @@ test('workspace metrics are bounded and degrade on a missing directory', () => {
   const bounded = collectWorkspaceMetrics({ cwd: path.resolve(here, '../..'), maxFiles: 5 });
   assert.ok(bounded.filesScanned <= 5);
   assert.equal(bounded.truncated, true);
+});
+
+test('a large flat directory cannot exceed the file limit', () => {
+  const dir = mkdtempSync(path.join(tmpdir(), 'ai-roi-audit-'));
+  try {
+    for (let index = 0; index < 10; index += 1) {
+      writeFileSync(path.join(dir, `file-${index}.txt`), 'x');
+    }
+    const metrics = collectWorkspaceMetrics({ cwd: dir, maxFiles: 3 });
+    assert.equal(metrics.filesScanned, 3);
+    assert.equal(metrics.truncated, true);
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
 });
 
 test('remote URLs parse for https, ssh and scp-like forms', () => {
@@ -112,6 +128,7 @@ test('collector reads local git evidence when gh is missing', async () => {
   assert.equal(bundle.repository.name, 'example-repo');
   assert.equal(bundle.commits.length, 2);
   assert.equal(bundle.commits[0].files.length, 2);
+  assert.ok(bundle.commits[0].message.includes('feat: first'), 'commit message is preserved for attribution');
   assert.deepEqual(bundle.git.tags, ['v1.0.0']);
   assert.ok(bundle.collection.warnings.some((warning) => warning.includes('gh is not available')));
 
@@ -120,6 +137,236 @@ test('collector reads local git evidence when gh is missing', async () => {
   assert.ok(!serialised.includes('octo@example.invalid'));
   assert.ok(!serialised.includes('sample@example.invalid'));
   assert.ok(!serialised.includes('@example.invalid'));
+});
+
+test('gh list commands receive argument arrays, never the repo object', async () => {
+  const calls = [];
+  const runner = async (command, args) => {
+    calls.push({ command, args });
+    if (command === 'git' && args[0] === '--version') return 'git version 2.x';
+    if (command === 'gh' && args[0] === '--version') return 'gh version 2.x';
+    if (command === 'git') {
+      if (args[0] === 'rev-parse') return `${process.cwd()}\n`;
+      if (args[0] === 'log' && args.includes('--max-parents=0')) return '';
+      if (args[0] === 'log') return '';
+      if (args[0] === 'rev-list') return '0';
+      if (args[0] === 'tag' || args[0] === 'branch' || args[0] === 'remote') return '';
+      return '';
+    }
+    if (command === 'gh') {
+      if (args[0] === 'api' && args[1] === 'repos/example-org/example-repo') {
+        return JSON.stringify({ name: 'example-repo', owner: { login: 'example-org' } });
+      }
+      return '[]';
+    }
+    throw new Error(`unexpected ${command}`);
+  };
+
+  await collectEvidence({
+    cwd: process.cwd(),
+    repo: 'example-org/example-repo',
+    runner,
+    includeDiscussions: false,
+    includeActions: false,
+    includeReviewThreads: false,
+  });
+
+  for (const call of calls) {
+    assert.ok(Array.isArray(call.args), `${call.command} received a non-array argument`);
+    assert.ok(call.args.every((arg) => typeof arg === 'string'));
+  }
+  for (const subcommand of ['pr', 'issue', 'run']) {
+    const call = calls.find((entry) => entry.args[0] === subcommand && entry.args[1] === 'list');
+    if (!call) continue;
+    assert.equal(call.args[call.args.indexOf('--repo') + 1], 'example-org/example-repo');
+  }
+});
+
+test('the since window filters GitHub pull requests', async () => {
+  const pullRequests = [
+    {
+      number: 1,
+      title: 'old',
+      state: 'MERGED',
+      author: { login: 'dev' },
+      createdAt: '2024-01-01T00:00:00Z',
+      mergedAt: '2024-01-02T00:00:00Z',
+    },
+    {
+      number: 2,
+      title: 'new',
+      state: 'MERGED',
+      author: { login: 'dev' },
+      createdAt: '2026-02-01T00:00:00Z',
+      mergedAt: '2026-02-02T00:00:00Z',
+    },
+  ];
+  const runner = async (command, args) => {
+    if (command === 'git' && args[0] === '--version') throw new Error('git not found');
+    if (command === 'gh' && args[0] === '--version') return 'gh version 2.x';
+    if (command === 'gh' && args[0] === 'pr' && args[1] === 'list') return JSON.stringify(pullRequests);
+    if (command === 'gh' && args[0] === 'api') return '[]';
+    throw new Error(`unexpected ${command} ${args.join(' ')}`);
+  };
+
+  const bundle = await collectEvidence({
+    cwd: process.cwd(),
+    repo: 'example-org/example-repo',
+    since: '2026-01-01T00:00:00Z',
+    runner,
+    includeDiscussions: false,
+    includeActions: false,
+    includeReviewThreads: false,
+  });
+
+  assert.deepEqual(bundle.pullRequests.map((pr) => pr.number), [2]);
+  assert.equal(bundle.collection.since, '2026-01-01T00:00:00Z');
+});
+
+test('duplicate commits keep the local file list and gain the PR number', async () => {
+  const logOutput =
+    '\x1eabc123\x1fOcto Dev\x1focto@example.invalid\x1f2026-01-05T10:00:00Z\x1f\x1ffeat: first\x1f\x1f\n' +
+    'src/a.ts\n';
+  const pullRequests = [
+    {
+      number: 5,
+      title: 'first',
+      state: 'MERGED',
+      author: { login: 'octo-dev' },
+      commits: [
+        {
+          oid: 'abc123',
+          authors: [{ login: 'octo-dev' }],
+          committedDate: '2026-01-05T10:00:00Z',
+          messageHeadline: 'feat: first',
+        },
+      ],
+    },
+  ];
+  const runner = async (command, args) => {
+    if (command === 'git' && args[0] === '--version') return 'git version 2.x';
+    if (command === 'gh' && args[0] === '--version') return 'gh version 2.x';
+    if (command === 'git') {
+      if (args[0] === 'rev-parse') return `${process.cwd()}\n`;
+      if (args[0] === 'log' && args.includes('--max-parents=0')) return '';
+      if (args[0] === 'log') return logOutput;
+      if (args[0] === 'rev-list') return '1';
+      if (args[0] === 'tag' || args[0] === 'branch' || args[0] === 'remote') return '';
+      return '';
+    }
+    if (command === 'gh') {
+      if (args[0] === 'pr' && args[1] === 'list') return JSON.stringify(pullRequests);
+      if (args[0] === 'api') return '[]';
+      return '[]';
+    }
+    throw new Error(`unexpected ${command}`);
+  };
+
+  const bundle = await collectEvidence({
+    cwd: process.cwd(),
+    repo: 'example-org/example-repo',
+    runner,
+    includeDiscussions: false,
+    includeActions: false,
+    includeReviewThreads: false,
+  });
+
+  const commit = bundle.commits.find((entry) => entry.sha === 'abc123');
+  assert.ok(commit);
+  assert.deepEqual(commit.files, ['src/a.ts']);
+  assert.equal(commit.pullRequestNumber, 5);
+});
+
+test('local commits are excluded when the checkout is a different repository', async () => {
+  const logOutput =
+    '\x1eabc123\x1fOcto Dev\x1focto@example.invalid\x1f2026-01-05T10:00:00Z\x1f\x1ffeat: first\x1f\x1f\n' +
+    'src/a.ts\n';
+  const runner = async (command, args) => {
+    if (command === 'git' && args[0] === '--version') return 'git version 2.x';
+    if (command === 'gh' && args[0] === '--version') throw new Error('gh not found');
+    if (command === 'git') {
+      if (args[0] === 'rev-parse') return `${process.cwd()}\n`;
+      if (args[0] === 'log' && args.includes('--max-parents=0')) return '';
+      if (args[0] === 'log') return logOutput;
+      if (args[0] === 'rev-list') return '1';
+      if (args[0] === 'tag' || args[0] === 'branch') return '';
+      if (args[0] === 'remote') return 'https://github.com/example-org/example-repo.git\n';
+      return '';
+    }
+    throw new Error(`unexpected ${command}`);
+  };
+
+  const bundle = await collectEvidence({
+    cwd: process.cwd(),
+    repo: 'other-org/other-repo',
+    runner,
+    includeDiscussions: false,
+    includeActions: false,
+    includeReviewThreads: false,
+  });
+
+  assert.equal(bundle.commits.length, 0);
+  assert.ok(bundle.collection.warnings.some((warning) => warning.includes('local commits were excluded')));
+});
+
+test('review threads are limited to selected PRs and truncation is warned', async () => {
+  const pullRequests = [{ number: 2, title: 'x', state: 'MERGED', author: { login: 'dev' } }];
+  const graphql = {
+    data: {
+      repository: {
+        pullRequests: {
+          pageInfo: { hasNextPage: false },
+          nodes: [
+            {
+              number: 2,
+              reviewThreads: {
+                pageInfo: { hasNextPage: true },
+                nodes: [
+                  {
+                    isResolved: false,
+                    isOutdated: false,
+                    path: 'src/a.ts',
+                    line: 3,
+                    comments: {
+                      pageInfo: { hasNextPage: true },
+                      nodes: [{ author: { login: 'bot', __typename: 'Bot' }, body: 'finding', createdAt: '2026-01-01T00:00:00Z' }],
+                    },
+                  },
+                ],
+              },
+            },
+            {
+              number: 999,
+              reviewThreads: {
+                pageInfo: { hasNextPage: false },
+                nodes: [{ isResolved: false, path: 'src/b.ts', comments: { pageInfo: { hasNextPage: false }, nodes: [] } }],
+              },
+            },
+          ],
+        },
+      },
+    },
+  };
+  const runner = async (command, args) => {
+    if (command === 'git' && args[0] === '--version') throw new Error('git not found');
+    if (command === 'gh' && args[0] === '--version') return 'gh version 2.x';
+    if (command === 'gh' && args[0] === 'pr' && args[1] === 'list') return JSON.stringify(pullRequests);
+    if (command === 'gh' && args[0] === 'api' && args[1] === 'graphql') return JSON.stringify(graphql);
+    if (command === 'gh' && args[0] === 'api') return '[]';
+    throw new Error(`unexpected ${command} ${args.join(' ')}`);
+  };
+
+  const bundle = await collectEvidence({
+    cwd: process.cwd(),
+    repo: 'example-org/example-repo',
+    runner,
+    includeDiscussions: false,
+    includeActions: false,
+  });
+
+  assert.deepEqual(bundle.reviewThreads.map((thread) => thread.pullRequestNumber), [2]);
+  assert.ok(bundle.collection.warnings.some((warning) => warning.includes('review threads for PR #2 were truncated')));
+  assert.ok(bundle.collection.warnings.some((warning) => warning.includes('review comments for PR #2')));
 });
 
 test('runner wraps command failures and redacts token-shaped text', async () => {

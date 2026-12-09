@@ -233,7 +233,9 @@ export function computeConfidence(bundle, attribution, config, { adoptionDate = 
   const appliedCaps = [];
   const prs = toArray(bundle.pullRequests);
   const hasReviewData = toArray(bundle.reviews).length > 0 || toArray(bundle.reviewComments).length > 0;
-  const hasFiles = prs.some((pr) => prFiles(pr) > 0 || Number(pr.changedFiles) > 0);
+  // changedFiles alone proves nothing about which files changed; the
+  // file-dependent models need actual file entries.
+  const hasFiles = prs.some((pr) => prFiles(pr) > 0);
   const hasAttribution =
     toArray(attribution?.pullRequests).some(
       (pr) => Math.max(pr.codingConfidence ?? 0, pr.reviewConfidence ?? 0) > 0,

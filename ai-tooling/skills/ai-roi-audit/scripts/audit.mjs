@@ -196,6 +196,9 @@ export async function main(argv = process.argv.slice(2)) {
   if (options.offline && options.online) {
     throw new Error('use either --offline or --online, not both');
   }
+  if (options.dryRun && options.saveEvidence) {
+    throw new Error('--save-evidence cannot be combined with --dry-run');
+  }
 
   const root = path.resolve(options.root);
   const loaded = loadConfig(options.config, { root });
@@ -211,7 +214,7 @@ export async function main(argv = process.argv.slice(2)) {
     bundle = await collectEvidence({
       repo: options.repo,
       cwd: path.resolve(options.cwd),
-      since: options.since,
+      since: options.since ?? config.since ?? null,
       maxPrs: options.maxPrs,
       gitOnly: options.gitOnly,
     });

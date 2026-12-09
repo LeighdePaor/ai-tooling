@@ -56,6 +56,36 @@ test('outcome: explicit rejection wins over a coincidental later change', () => 
   assert.equal(outcome.outcome, 'rejected');
 });
 
+test('outcome: an unanswered finding does not accept itself', () => {
+  const comment = {
+    path: 'src/a.ts',
+    body: 'This must be fixed before merge',
+    createdAt: '2026-01-01T00:00:00Z',
+  };
+  const outcome = classifyFindingOutcome({
+    comment,
+    thread: { isResolved: false, path: 'src/a.ts', comments: [comment] },
+    laterCommits: [],
+  });
+  assert.equal(outcome.outcome, 'unresolved');
+});
+
+test('outcome: explicit rejection outranks a later change on an open thread', () => {
+  const outcome = classifyFindingOutcome({
+    comment: { path: 'src/a.ts', body: 'style', createdAt: '2026-01-01T00:00:00Z' },
+    thread: {
+      isResolved: false,
+      path: 'src/a.ts',
+      comments: [
+        { body: 'style', createdAt: '2026-01-01T00:00:00Z' },
+        { body: "Won't fix - by design", createdAt: '2026-01-02T00:00:00Z' },
+      ],
+    },
+    laterCommits: [{ files: ['src/a.ts'] }],
+  });
+  assert.equal(outcome.outcome, 'rejected');
+});
+
 test('outcome: unresolved thread without changes earns partial credit', () => {
   const outcome = classifyFindingOutcome({
     comment: { path: 'src/a.ts', body: 'x' },

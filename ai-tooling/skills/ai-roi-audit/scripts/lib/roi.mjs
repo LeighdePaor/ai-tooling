@@ -198,6 +198,9 @@ export function isFindingLike({ channel, body }) {
 function buildFindingCandidates(bundle) {
   const candidates = [];
   for (const comment of toArray(bundle.reviewComments)) {
+    // Thread replies keep informing the outcome check, but only the original
+    // comment is a finding.
+    if (Number(comment.commentIndex) > 0) continue;
     candidates.push({
       id: `review-comment:${comment.pullRequestNumber}:${comment.path ?? '-'}:${comment.createdAt ?? '-'}:${candidates.length}`,
       channel: 'review-comment',
@@ -378,6 +381,7 @@ function classifyTestFiles(files) {
   for (const file of files) {
     const path = asString(file.path ?? file);
     if (!path) continue;
+    if (asString(file.changeType).toLowerCase() === 'removed') continue;
     if (isTestPath(path)) buckets.test.push(path);
     else if (isMockPath(path)) buckets.mock.push(path);
     else if (isFixturePath(path)) buckets.fixture.push(path);
@@ -425,6 +429,7 @@ function estimateDocumentation(pullRequests, attributionByNumber, config, blende
     const attribution = attributionByNumber.get(pr.number);
     if (!attribution || attribution.codingConfidence <= 0) continue;
     for (const file of toArray(pr.files)) {
+      if (asString(file.changeType).toLowerCase() === 'removed') continue;
       const path = asString(file.path ?? file);
       const docType = classifyDocFile(path);
       if (!docType) continue;
@@ -810,7 +815,7 @@ export function runAudit({ bundle, config, now = new Date(), runId, configPath =
   const confidence = computeConfidence(bundle, attribution, config, { adoptionDate: adoption.date, now });
   const estimateConfidences = computeEstimateConfidences(confidence, {
     hasReviews: reviews.length > 0 || reviewComments.length > 0,
-    hasFiles: pullRequests.some((pr) => filePaths(pr).length > 0 || Number(pr.changedFiles) > 0),
+    hasFiles: pullRequests.some((pr) => filePaths(pr).length > 0),
     hasDeliverySamples:
       delivery.leadTime.beforeSamples >= Number(config.deliveryModel.minSampleSize) &&
       delivery.leadTime.afterSamples >= Number(config.deliveryModel.minSampleSize),
@@ -913,6 +918,7 @@ export function runAudit({ bundle, config, now = new Date(), runId, configPath =
         severity: finding.severity,
         outcome: finding.outcome,
         outcomeConfidence: finding.outcomeConfidence,
+        outcomeEvidence: finding.outcomeEvidence,
         credit: finding.credit,
         confidence: finding.confidence,
         hours: finding.hours,

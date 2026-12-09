@@ -34,12 +34,14 @@ const REVIEW_THREAD_QUERY = `query($owner: String!, $name: String!, $after: Stri
       nodes {
         number
         reviewThreads(first: 100) {
+          pageInfo { hasNextPage }
           nodes {
             isResolved
             isOutdated
             path
             line
             comments(first: 25) {
+              pageInfo { hasNextPage }
               nodes { author { login __typename } body createdAt }
             }
           }
@@ -319,6 +321,9 @@ function normaliseCommit(commit) {
     pullRequestNumber: commit.pullRequestNumber ?? null,
     date: commit.date ?? null,
     subject: commit.subject ?? '',
+    // Keep the message (redacted and truncated) so the audit can re-detect
+    // body-only AI markers. Emails are replaced before serialisation.
+    message: truncate(redactSensitive(asString(commit.message)), 2000),
     files: toArray(commit.files),
     source: commit.source ?? 'git',
     author: report.author,
@@ -408,24 +413,45 @@ async function collectGitHub({ run, repo, cwd, since, maxPrs, includeDiscussions
     'number,title,state,isDraft,author,createdAt,updatedAt,closedAt,mergedAt,mergedBy,baseRefName,headRefName,body,labels,additions,deletions,changedFiles,reviewDecision';
 
   let rawPrs = await attempt(sources, warnings, 'gh:pull-requests', () =>
-    ghJson(run, ['pr', 'list', '--state', 'all', '--limit', String(maxPrs), '--json', prFields], cwd),
+    ghJson(
+      run,
+      ['pr', 'list', '--repo', `${owner}/${name}`, '--state', 'all', '--limit', String(maxPrs), '--json', prFields],
+      cwd,
+    ),
   );
   if (!rawPrs) {
     rawPrs = await attempt(sources, warnings, 'gh:pull-requests:lean', () =>
-      ghJson(run, ['pr', 'list', '--state', 'all', '--limit', String(maxPrs), '--json', leanPrFields], cwd),
+      ghJson(
+        run,
+        ['pr', 'list', '--repo', `${owner}/${name}`, '--state', 'all', '--limit', String(maxPrs), '--json', leanPrFields],
+        cwd,
+      ),
     );
     if (rawPrs) {
       warnings.push('pull request files, reviews and commits unavailable; re-run with a token that can read them');
     }
   }
-  const pullRequests = toArray(rawPrs).map(normalizePr);
+  const sinceTime = since ? Date.parse(since) : null;
+  const withinSince = (value) => {
+    if (!sinceTime) return true;
+    const time = Date.parse(value ?? '');
+    return Number.isFinite(time) ? time >= sinceTime : true;
+  };
+  const pullRequests = toArray(rawPrs)
+    .map(normalizePr)
+    .filter((pr) =>
+      withinSince(
+        [pr.createdAt, pr.mergedAt, pr.closedAt, pr.updatedAt].filter(Boolean).sort().at(-1) ?? pr.createdAt,
+      ),
+    );
+  const selectedPrNumbers = new Set(pullRequests.map((pr) => Number(pr.number)));
 
   const issues = await attempt(sources, warnings, 'gh:issues', () =>
     ghJson(
       run,
-      repo,
       [
-        'issue', 'list', '--state', 'all', '--limit', String(Math.max(maxPrs, 100)),
+        'issue', 'list', '--repo', `${owner}/${name}`,
+        '--state', 'all', '--limit', String(Math.max(maxPrs, 100)),
         '--json', 'number,title,state,author,createdAt,closedAt,labels,body,comments',
       ],
       cwd,
@@ -441,9 +467,8 @@ async function collectGitHub({ run, repo, cwd, since, maxPrs, includeDiscussions
     workflowRuns = await attempt(sources, warnings, 'gh:actions-runs', () =>
       ghJson(
         run,
-        repo,
         [
-          'run', 'list', '--limit', '200',
+          'run', 'list', '--repo', `${owner}/${name}`, '--limit', '200',
           '--json', 'databaseId,name,workflowName,event,status,conclusion,createdAt,updatedAt,headBranch,headSha',
         ],
         cwd,
@@ -473,7 +498,7 @@ async function collectGitHub({ run, repo, cwd, since, maxPrs, includeDiscussions
 
   const reviewThreads = [];
   const inlineComments = [];
-  if (includeReviewThreads && pullRequests.length > 0) {
+  if (includeReviewThreads && selectedPrNumbers.size > 0) {
     let after = null;
     for (let page = 0; page < 20; page += 1) {
       const args = ['api', 'graphql', '-f', `query=${REVIEW_THREAD_QUERY}`, '-f', `owner=${owner}`, '-f', `name=${name}`];
@@ -482,8 +507,15 @@ async function collectGitHub({ run, repo, cwd, since, maxPrs, includeDiscussions
       if (!response) break;
       const connection = response?.data?.repository?.pullRequests;
       for (const pr of toArray(connection?.nodes)) {
+        if (!selectedPrNumbers.has(Number(pr.number))) continue;
+        if (pr.reviewThreads?.pageInfo?.hasNextPage) {
+          warnings.push(`review threads for PR #${pr.number} were truncated at 100; findings may be missing`);
+        }
         for (const thread of toArray(pr.reviewThreads?.nodes)) {
           const comments = toArray(thread.comments?.nodes);
+          if (thread.comments?.pageInfo?.hasNextPage) {
+            warnings.push(`review comments for PR #${pr.number} ${thread.path ?? ''} were truncated at 25; replies may be missing`);
+          }
           reviewThreads.push({
             pullRequestNumber: pr.number,
             path: thread.path ?? null,
@@ -506,7 +538,7 @@ async function collectGitHub({ run, repo, cwd, since, maxPrs, includeDiscussions
               path: thread.path ?? null,
               line: thread.line ?? null,
               isThreadResolved: Boolean(thread.isResolved),
-              threadIndex: index,
+              commentIndex: index,
             });
           });
         }
@@ -522,23 +554,31 @@ async function collectGitHub({ run, repo, cwd, since, maxPrs, includeDiscussions
     metadata,
     languages,
     pullRequests,
-    issues: toArray(issues).map(normalizeIssue),
-    releases: toArray(releases).map(normalizeRelease),
-    workflowRuns: toArray(workflowRuns).map(normalizeWorkflowRun),
+    issues: toArray(issues)
+      .map(normalizeIssue)
+      .filter((issue) => withinSince(issue.closedAt ?? issue.createdAt)),
+    releases: toArray(releases)
+      .map(normalizeRelease)
+      .filter((release) => withinSince(release.publishedAt ?? release.createdAt)),
+    workflowRuns: toArray(workflowRuns)
+      .map(normalizeWorkflowRun)
+      .filter((runRecord) => withinSince(runRecord.createdAt)),
     contributors: toArray(contributors).map((contributor) => ({
       login: asString(contributor.login),
       type: asString(contributor.type) || 'User',
       contributions: Number(contributor.contributions) || 0,
     })),
-    discussions: toArray(discussions).map((discussion) => ({
-      number: discussion.number,
-      title: asString(discussion.title),
-      createdAt: discussion.createdAt ?? null,
-      closedAt: discussion.closedAt ?? null,
-      author: normalizeAuthor(discussion.author),
-      category: asString(discussion.category?.name),
-      commentCount: Number(discussion.comments?.totalCount) || 0,
-    })),
+    discussions: toArray(discussions)
+      .map((discussion) => ({
+        number: discussion.number,
+        title: asString(discussion.title),
+        createdAt: discussion.createdAt ?? null,
+        closedAt: discussion.closedAt ?? null,
+        author: normalizeAuthor(discussion.author),
+        category: asString(discussion.category?.name),
+        commentCount: Number(discussion.comments?.totalCount) || 0,
+      }))
+      .filter((discussion) => withinSince(discussion.createdAt)),
     reviewThreads,
     inlineComments,
     codeowners,
@@ -609,7 +649,7 @@ export function collectWorkspaceMetrics({ cwd, maxFiles = 20_000 } = {}) {
   };
 
   const stack = [cwd];
-  while (stack.length > 0) {
+  walk: while (stack.length > 0) {
     if (metrics.filesScanned >= maxFiles) {
       metrics.truncated = true;
       break;
@@ -630,6 +670,10 @@ export function collectWorkspaceMetrics({ cwd, maxFiles = 20_000 } = {}) {
         continue;
       }
       if (!entry.isFile()) continue;
+      if (metrics.filesScanned >= maxFiles) {
+        metrics.truncated = true;
+        break walk;
+      }
 
       metrics.filesScanned += 1;
       const relative = path.relative(cwd, full).replace(/\\/g, '/');
@@ -702,6 +746,7 @@ export async function collectEvidence({
 } = {}) {
   const sources = [];
   const warnings = [];
+  const requestedRepo = repo;
 
   const gitTool = await toolAvailable(runner, 'git');
   const ghTool = gitOnly ? { available: false, version: null } : await toolAvailable(runner, 'gh');
@@ -763,14 +808,36 @@ export async function collectEvidence({
     : { available: false, reason: 'workspace scan disabled' };
 
   const prCommits = toArray(github?.pullRequests).flatMap((pr) => pr.commits);
-  const gitCommits = toArray(git?.commits);
+  let gitCommits = toArray(git?.commits);
+  const requested = typeof requestedRepo === 'string' ? parseRepoFromString(requestedRepo) : requestedRepo;
+  if (
+    requested?.owner &&
+    requested?.name &&
+    git?.parsedRemote &&
+    (requested.owner.toLowerCase() !== git.parsedRemote.owner.toLowerCase() ||
+      requested.name.toLowerCase() !== git.parsedRemote.name.toLowerCase())
+  ) {
+    gitCommits = [];
+    warnings.push(
+      `local checkout is ${git.parsedRemote.owner}/${git.parsedRemote.name}, not ${requested.owner}/${requested.name}; local commits were excluded from the audit`,
+    );
+  }
   const commitBySha = new Map();
   for (const commit of [...gitCommits, ...prCommits]) {
     if (!commit.sha) continue;
     const existing = commitBySha.get(commit.sha);
-    if (!existing || (!existing.pullRequestNumber && commit.pullRequestNumber)) {
+    if (!existing) {
       commitBySha.set(commit.sha, commit);
+      continue;
     }
+    // Keep the richer record: local git knows the file list, GitHub knows the
+    // pull request number.
+    commitBySha.set(commit.sha, {
+      ...existing,
+      pullRequestNumber: existing.pullRequestNumber ?? commit.pullRequestNumber ?? null,
+      files: toArray(existing.files).length > 0 ? existing.files : toArray(commit.files),
+      message: existing.message ?? commit.message,
+    });
   }
   const commits = [...commitBySha.values()].map(normaliseCommit);
 
@@ -898,7 +965,7 @@ Read-only collection of git and GitHub evidence.
 Options:
   --repo <owner/name>   Repository to query (default: parsed from the git remote)
   --cwd <path>          Local repository path (default: current directory)
-  --since <ISO date>    Limit history to this date
+  --since <ISO date>    Limit git and GitHub collection to this date
   --max-prs <n>         Maximum pull requests to fetch (default: 200)
   --max-commits <n>     Maximum local commits to inspect (default: 2000)
   --out <file>          Write the evidence bundle to a file (default: stdout)

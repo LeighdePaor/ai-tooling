@@ -447,8 +447,12 @@ export function classifyIdentity(identity, { role = 'coding', context = {} } = {
     }
   } else {
     // A human account that merely contains a vendor word is weak evidence.
+    // Explicit activity markers (commit trailers, PR bodies, reviews) are not
+    // guesses and keep their combined confidence.
+    const nameOnlyTypes = new Set(['login', 'name', 'aiLikeName']);
     for (const match of matches) {
-      match.confidence = Math.min(match.confidence, 0.3);
+      const nameOnly = match.evidence.every((item) => nameOnlyTypes.has(item.type));
+      if (nameOnly) match.confidence = Math.min(match.confidence, 0.3);
     }
   }
 
@@ -773,7 +777,9 @@ export function identifyHumanRoles(bundle, { maintainerMergeThreshold = 3 } = {}
       activity.set(key, { login: key, roles: new Set(), mergedPrs: 0, approvals: 0, reviews: 0, qaSignals: 0 });
     }
     const record = activity.get(key);
-    record.roles.add(role);
+    // The maintainer role is assigned after counting, once the merge
+    // threshold is known; merging one PR does not make someone a maintainer.
+    if (role !== 'maintainer') record.roles.add(role);
     if (role === 'maintainer') record.mergedPrs += weight;
     if (role === 'approver') record.approvals += weight;
     if (role === 'reviewer') record.reviews += weight;
