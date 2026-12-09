@@ -59,6 +59,11 @@ The ledger is a Markdown table. Keep the header and legend intact:
 | `Plan` | Markdown link to a plan file in the same folder, or `-`. |
 | `Notes` | One short sentence. Put detail in a plan file, not here. |
 
+Every cell is single-line. Before writing free text (title, notes, link text), collapse line breaks
+and repeated whitespace to single spaces and escape every literal pipe as `\|`. An unescaped `|`
+starts a new column, so `Support A | B` shifts `Status`, `Priority` and every later cell out from
+under their headers.
+
 Rows stay in ascending `ID` order. Never reorder or splice rows: add at the end and edit cells in
 place. The table is the only content in the ledger besides its title, legend and usage note.
 
@@ -74,7 +79,8 @@ format above with no rows and say so.
 1. The next ID is one more than the highest existing ID (scan every row, including `done` and
    `dropped`). If the ledger has no rows, start at `BL-001`.
 2. Append one row with `Status = open`, a priority the user chose or `P2`, today's UTC date, `-` for
-   `Plan`, and a one-sentence `Notes` entry.
+   `Plan`, and a one-sentence `Notes` entry. Normalize the title and note first (single line, `|`
+   escaped as `\|`) so the row keeps exactly seven columns.
 3. Never add an item the user did not ask for. When a request contains several distinct pieces of
    deferred work, confirm whether to record them as one item or several.
 
@@ -137,8 +143,13 @@ When asked to groom or prioritise:
 Two branches can append different items with the same ID. Resolve by:
 
 1. Keeping both rows with their content intact.
-2. Renumbering only the newer duplicate to the next free ID (never reuse a number).
-3. Re-checking that no ID appears twice and rows stay in ascending order.
+2. Telling the two items apart by title, notes and branch context, then renumbering only the newer
+   duplicate to the next free ID (never reuse a number).
+3. Searching this branch's handover, plan files and notes for references to the old ID and updating
+   only those that clearly mean the renamed item. Leave references that mean the other item alone,
+   and never rewrite another branch's files or Git history. Record `renamed from BL-001` in the
+   row's note so older references can still be traced.
+4. Re-checking that no ID appears twice and rows stay in ascending order.
 
 # output
 
