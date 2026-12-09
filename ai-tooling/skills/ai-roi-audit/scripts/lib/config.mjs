@@ -409,8 +409,9 @@ export function resolveToolCost(config, windowMonths = null) {
 
   const months = clamp(costs.monthsInWindow ?? windowMonths ?? 12, 1, 36);
   // Annual list prices are per year, so a multi-year evidence window needs
-  // more than one year of subscription cost.
-  const multiplier = round(costs.period === 'annual' ? months / 12 : months, 2);
+  // more than one year of subscription cost. Keep the fraction exact and
+  // round only the final monetary amounts.
+  const multiplier = costs.period === 'annual' ? months / 12 : months;
 
   const breakdown = tools.map((tool) => ({
     id: tool.id,

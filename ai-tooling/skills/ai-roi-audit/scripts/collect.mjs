@@ -830,13 +830,21 @@ export async function collectEvidence({
       commitBySha.set(commit.sha, commit);
       continue;
     }
-    // Keep the richer record: local git knows the file list, GitHub knows the
-    // pull request number.
+    // Keep the richer record: local git knows the file list and full message,
+    // GitHub knows the pull request number and the account identity.
+    const preferredAuthor = existing.author?.login ? existing.author : commit.author?.login ? commit.author : existing.author;
+    const otherAuthor = preferredAuthor === existing.author ? commit.author : existing.author;
     commitBySha.set(commit.sha, {
       ...existing,
       pullRequestNumber: existing.pullRequestNumber ?? commit.pullRequestNumber ?? null,
       files: toArray(existing.files).length > 0 ? existing.files : toArray(commit.files),
       message: existing.message ?? commit.message,
+      author: {
+        ...preferredAuthor,
+        login: preferredAuthor?.login ?? otherAuthor?.login ?? null,
+        name: preferredAuthor?.name ?? otherAuthor?.name ?? null,
+        type: preferredAuthor?.type ?? otherAuthor?.type ?? null,
+      },
     });
   }
   const commits = [...commitBySha.values()].map(normaliseCommit);
