@@ -12,10 +12,19 @@ function Invoke-Gh {
         [switch]$AllowFailure,
         [switch]$Quiet
     )
-    $output = & gh @Arguments 2>&1
-    $code = $LASTEXITCODE
+    # Keep stderr (diagnostics, hints) out of the returned data: callers parse
+    # stdout as JSON.
+    $errorFile = [System.IO.Path]::GetTempFileName()
+    try {
+        $output = & gh @Arguments 2>$errorFile
+        $code = $LASTEXITCODE
+        $diagnostics = (Get-Content -LiteralPath $errorFile -Raw -ErrorAction SilentlyContinue)
+    }
+    finally {
+        Remove-Item -LiteralPath $errorFile -Force -ErrorAction SilentlyContinue
+    }
     if ($code -ne 0 -and -not $AllowFailure) {
-        throw "gh $($Arguments -join ' ') failed with exit code $code`: $($output -join "`n")"
+        throw "gh $($Arguments -join ' ') failed with exit code $code`: $diagnostics"
     }
     if (-not $Quiet) { return @($output) }
 }
@@ -49,9 +58,11 @@ function Get-PrInfo {
 
 function Confirm-Label {
     param([string]$Name, [string]$Color = 'ededed', [string]$Description = '')
-    Invoke-Gh -AllowFailure -Quiet -Arguments @(
-        'label', 'create', $Name, '--force', '--color', $Color, '--description', $Description
-    )
+    # Mandatory string[] parameters reject empty elements, so omit an empty
+    # description instead of passing ''.
+    $arguments = @('label', 'create', $Name, '--force', '--color', $Color)
+    if ($Description) { $arguments += @('--description', $Description) }
+    Invoke-Gh -AllowFailure -Quiet -Arguments $arguments
 }
 
 function Add-PrLabel {
