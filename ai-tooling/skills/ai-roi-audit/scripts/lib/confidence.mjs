@@ -1,3 +1,4 @@
+import { isFindingLike } from './classify.mjs';
 import { clamp, monthsBetween, parseDate, round, toArray } from './util.mjs';
 
 export const CONFIDENCE_BANDS = Object.freeze([
@@ -13,7 +14,12 @@ export function bandFor(score) {
 }
 
 function normaliseWeights(weights, defaults) {
-  const merged = { ...defaults, ...(weights ?? {}) };
+  // Only the factors the scorer actually uses participate in normalisation;
+  // an unknown (for example misspelled) key must not skew the denominator.
+  const merged = { ...defaults };
+  for (const key of Object.keys(defaults)) {
+    if (weights?.[key] !== undefined && weights?.[key] !== null) merged[key] = Number(weights[key]) || 0;
+  }
   const total = Object.values(merged).reduce((sumValue, value) => sumValue + (Number(value) || 0), 0);
   if (total <= 0) return defaults;
   return Object.fromEntries(Object.entries(merged).map(([key, value]) => [key, (Number(value) || 0) / total]));
@@ -38,7 +44,7 @@ function scoreDataCompleteness(bundle) {
     {
       id: 'changed files',
       weight: 0.1,
-      present: prs.some((pr) => prFiles(pr) > 0 || Number(pr.changedFiles) > 0),
+      present: prs.some((pr) => prFiles(pr) > 0),
       detail: 'per-file change data',
     },
     { id: 'issues', weight: 0.1, present: toArray(bundle.issues).length > 0, detail: `${toArray(bundle.issues).length} issues` },
@@ -232,7 +238,13 @@ export function computeConfidence(bundle, attribution, config, { adoptionDate = 
 
   const appliedCaps = [];
   const prs = toArray(bundle.pullRequests);
-  const hasReviewData = toArray(bundle.reviews).length > 0 || toArray(bundle.reviewComments).length > 0;
+  const actionableIssueComments = toArray(bundle.issueComments).filter((comment) =>
+    isFindingLike({ channel: 'pr-comment', body: comment.body }),
+  );
+  const hasReviewData =
+    toArray(bundle.reviews).length > 0 ||
+    toArray(bundle.reviewComments).length > 0 ||
+    actionableIssueComments.length > 0;
   // changedFiles alone proves nothing about which files changed; the
   // file-dependent models need actual file entries.
   const hasFiles = prs.some((pr) => prFiles(pr) > 0);
@@ -243,7 +255,8 @@ export function computeConfidence(bundle, attribution, config, { adoptionDate = 
   const aiPrCount = toArray(attribution?.pullRequests).filter(
     (pr) => Math.max(pr.codingConfidence ?? 0, pr.reviewConfidence ?? 0) > 0,
   ).length;
-  const findingCount = toArray(bundle.reviews).length + toArray(bundle.reviewComments).length;
+  const findingCount =
+    toArray(bundle.reviews).length + toArray(bundle.reviewComments).length + actionableIssueComments.length;
 
   const capRules = [
     {
@@ -283,7 +296,11 @@ export function computeConfidence(bundle, attribution, config, { adoptionDate = 
     score = Math.min(score, rule.value);
   }
 
-  score = round(clamp(score, 0, 100), 1);
+  // Round for publication, but never above the tightest applied cap.
+  const raw = clamp(score, 0, 100);
+  const ceiling = appliedCaps.reduce((min, cap) => Math.min(min, Number(cap.cap)), Infinity);
+  const rounded = round(raw, 1);
+  score = Number.isFinite(ceiling) && rounded > ceiling ? Math.floor(ceiling * 10) / 10 : rounded;
   const band = bandFor(score);
 
   return {
@@ -384,7 +401,12 @@ export function computeEstimateConfidences(confidence, context = {}) {
     }
   }
 
-  if (!hasDeliverySamples) {
+  if (context.deliveryEnabled === false) {
+    estimates.delivery.score = 0;
+    estimates.delivery.band = bandFor(0).id;
+    estimates.delivery.bandLabel = bandFor(0).label;
+    estimates.delivery.reasons.push('delivery model is disabled in configuration');
+  } else if (!hasDeliverySamples) {
     estimates.delivery.score = Math.min(estimates.delivery.score, 20);
     estimates.delivery.band = bandFor(estimates.delivery.score).id;
     estimates.delivery.bandLabel = bandFor(estimates.delivery.score).label;

@@ -24,6 +24,7 @@ export const EVIDENCE_WEIGHTS = Object.freeze({
   commitMarker: 0.55,
   coAuthorTrailer: 0.6,
   prBodyMarker: 0.45,
+  prBodyAssistance: 0.7,
   reviewMarker: 0.5,
   workflowMarker: 0.45,
   unknownBot: 0.2,
@@ -172,7 +173,7 @@ export const AI_AGENTS = Object.freeze([
     roles: ['coding'],
     logins: [/\bcline\b/i],
     names: [/\bcline\b/i],
-    commitMarkers: [/\bcline\b/i],
+    commitMarkers: [/co-authored-by:\s*cline/i, /generated (?:by|with) cline/i, /made with cline/i],
     prBodyMarkers: [/\bcline\b/i],
   },
   {
@@ -363,18 +364,35 @@ function collectAgentEvidence(agent, identity, role, context) {
   }
 
   if (context.commitMessage) {
-    const marker = matchPattern(agent.commitMarkers, context.commitMessage);
-    if (marker) addEvidence(evidence, 'commitMarker', agent, `commit message contains "${marker}"`);
-
-    const coAuthor = matchPattern(/co-authored-by:\s*([^\n]+)/gi, context.commitMessage);
-    if (coAuthor && matchPattern(agent.names, coAuthor)) {
-      addEvidence(evidence, 'coAuthorTrailer', agent, `co-author trailer "${truncate(coAuthor, 80)}"`);
+    const message = asString(context.commitMessage);
+    // Trailers are their own signal: matching them once per agent avoids both
+    // double-counting a trailer as a generic marker and missing a trailer that
+    // is not the first one in the message.
+    const trailers = [...message.matchAll(/co-authored-by:\s*([^\n]+)/gi)].map((match) => match[1]);
+    const trailer = trailers.find((value) => matchPattern([...toArray(agent.names), ...toArray(agent.logins)], value));
+    if (trailer) {
+      addEvidence(evidence, 'coAuthorTrailer', agent, `co-author trailer "${truncate(trailer, 80)}"`);
     }
+
+    const markersOnly = message.replace(/co-authored-by:\s*[^\n]+/gi, '');
+    const marker = matchPattern(agent.commitMarkers, markersOnly);
+    if (marker) addEvidence(evidence, 'commitMarker', agent, `commit message contains "${marker}"`);
   }
 
   if (context.prBody) {
-    const marker = matchPattern(agent.prBodyMarkers, context.prBody);
-    if (marker) addEvidence(evidence, 'prBodyMarker', agent, `pull request body mentions "${marker}"`);
+    const body = asString(context.prBody);
+    const marker = matchPattern(agent.prBodyMarkers, body);
+    if (marker) {
+      const index = body.toLowerCase().indexOf(marker.toLowerCase());
+      const nearby = body.slice(Math.max(0, index - 60), index + marker.length + 20);
+      const assistance = /\b(?:generated|written|created|authored|implemented|built|made)\s+(?:by|with)\b/i.test(nearby);
+      addEvidence(
+        evidence,
+        assistance ? 'prBodyAssistance' : 'prBodyMarker',
+        agent,
+        `pull request body ${assistance ? 'claims assistance from' : 'mentions'} "${marker}"`,
+      );
+    }
   }
 
   if (context.reviewText) {
@@ -415,10 +433,15 @@ export function classifyIdentity(identity, { role = 'coding', context = {} } = {
     type: asString(identity.type),
   };
 
+  // An explicit account type is authoritative; the login heuristics only fill
+  // in when the type is unknown.
+  const accountType = normalized.type.toLowerCase();
   const bot =
-    normalized.type.toLowerCase() === 'bot' ||
-    isBotLogin(normalized.login) ||
-    looksAutomatedLogin(normalized.login);
+    accountType === 'bot'
+      ? true
+      : accountType === 'user'
+        ? false
+        : isBotLogin(normalized.login) || looksAutomatedLogin(normalized.login);
 
   const candidates = listAgentsByRole(role);
   const matches = [];
@@ -450,7 +473,7 @@ export function classifyIdentity(identity, { role = 'coding', context = {} } = {
     // email domain or a PR body that mentions a tool - is weak evidence.
     // Only explicit assistance markers (commit trailers, reviews, workflow
     // metadata) are strong enough to keep their combined confidence.
-    const weakEvidenceTypes = new Set(['login', 'name', 'aiLikeName', 'prBodyMarker', 'emailDomain']);
+    const weakEvidenceTypes = new Set(['login', 'name', 'aiLikeName', 'prBodyMarker', 'reviewMarker', 'emailDomain']);
     for (const match of matches) {
       const weakOnly = match.evidence.every((item) => weakEvidenceTypes.has(item.type));
       if (weakOnly) match.confidence = Math.min(match.confidence, 0.3);
@@ -505,7 +528,10 @@ export function classifyIdentity(identity, { role = 'coding', context = {} } = {
   const sorted = stableSort(matches, (a, b) => b.confidence - a.confidence || a.agentId.localeCompare(b.agentId));
 
   return {
-    identity: { login: normalized.login, name: normalized.name, type: bot ? 'bot' : 'human' },
+    // Exported identity only: redact anything sensitive (for example a Git
+    // author whose display name is their email address). Matching above still
+    // used the raw values.
+    identity: { login: normalized.login, name: redactSensitive(normalized.name), type: bot ? 'bot' : 'human' },
     kind: bot ? 'bot' : sorted.length > 0 ? 'suspected-ai' : 'human',
     agents: sorted,
     confidence: sorted.length > 0 ? sorted[0].confidence : 0,
@@ -519,12 +545,25 @@ export function classifyCommit(commit) {
     { role: 'coding', context: { commitMessage: commit.message ?? commit.subject } },
   );
 
+  // A collected commit already carries its classification, made from the full
+  // message before display truncation. Reuse it instead of reclassifying the
+  // truncated copy and losing body-only markers.
+  const stored = toArray(commit.agents).filter((agent) => agent && agent.agentId);
+  const agents = stored.length > 0 ? stored : identityResult.agents;
+  const confidence =
+    stored.length > 0
+      ? Math.max(...stored.map((agent) => agent.confidence ?? 0))
+      : agents.length > 0
+        ? agents[0].confidence
+        : 0;
+
   return {
     sha: commit.sha,
+    // The exported identity is redacted and uses lower-case account types.
     author: identityResult.identity,
-    kind: identityResult.kind,
-    agents: identityResult.agents,
-    confidence: identityResult.agents.length > 0 ? identityResult.agents[0].confidence : 0,
+    kind: commit.kind ?? identityResult.kind,
+    agents,
+    confidence,
   };
 }
 
@@ -552,13 +591,11 @@ function mergeAgentEvidence(target, agents) {
       });
       continue;
     }
-    const evidence = [...existing.evidence, ...(agent.evidence ?? [])];
-    target.set(id, {
-      ...existing,
-      confidence: Math.max(existing.confidence, agent.confidence ?? 0),
-      evidence,
-      occurrences: existing.occurrences + 1,
-    });
+    // Mutate the mapped entry instead of copying the accumulated evidence on
+    // every additional finding.
+    existing.evidence.push(...(agent.evidence ?? []));
+    existing.confidence = Math.max(existing.confidence, agent.confidence ?? 0);
+    existing.occurrences += 1;
   }
 }
 
@@ -593,8 +630,10 @@ export function attributePullRequest(pr, { commits = [], reviews = [], reviewCom
       { role: 'review', context: { reviewText: review.body, prBody: pr.body } },
     );
     mergeAgentEvidence(reviewAgents, result.agents);
-    if (result.kind === 'human') humanReviewers.add(reviewAuthor.login);
-    else if (reviewAuthor.login) botReviewers.add(reviewAuthor.login);
+    // Partition by the classified account type, not by a weak AI-name guess.
+    if (reviewAuthor.login) {
+      (result.identity.type === 'bot' ? botReviewers : humanReviewers).add(reviewAuthor.login);
+    }
   }
 
   for (const comment of reviewComments) {
@@ -604,8 +643,9 @@ export function attributePullRequest(pr, { commits = [], reviews = [], reviewCom
       { role: 'review', context: { reviewText: comment.body } },
     );
     mergeAgentEvidence(reviewAgents, result.agents);
-    if (result.kind === 'human') humanReviewers.add(commentAuthor.login);
-    else if (commentAuthor.login) botReviewers.add(commentAuthor.login);
+    if (commentAuthor.login) {
+      (result.identity.type === 'bot' ? botReviewers : humanReviewers).add(commentAuthor.login);
+    }
   }
 
   for (const comment of issueComments) {
@@ -615,8 +655,9 @@ export function attributePullRequest(pr, { commits = [], reviews = [], reviewCom
       { role: 'review', context: { reviewText: comment.body } },
     );
     mergeAgentEvidence(reviewAgents, result.agents);
-    if (result.kind === 'human') humanReviewers.add(commentAuthor.login);
-    else if (commentAuthor.login) botReviewers.add(commentAuthor.login);
+    if (commentAuthor.login) {
+      (result.identity.type === 'bot' ? botReviewers : humanReviewers).add(commentAuthor.login);
+    }
   }
 
   const coding = stableSort(
@@ -671,10 +712,13 @@ export function attributeRepository(bundle) {
   let commitConfidenceSum = 0;
   for (const commit of commits) {
     const report = classifyCommit(commit);
-    if (report.agents.length === 0) continue;
+    // Same credit threshold as PR attribution: weak identity guesses stay
+    // visible in discovery but do not count as AI-attributed commits.
+    const credited = report.agents.filter((agent) => (agent.confidence ?? 0) >= MIN_PR_AGENT_CONFIDENCE);
+    if (credited.length === 0) continue;
     aiAttributedCommits += 1;
-    commitConfidenceSum += report.confidence;
-    for (const agent of report.agents) {
+    commitConfidenceSum += Math.max(...credited.map((agent) => agent.confidence ?? 0));
+    for (const agent of credited) {
       const existing = commitAgentTotals.get(agent.agentId);
       if (!existing) {
         commitAgentTotals.set(agent.agentId, {
@@ -771,9 +815,15 @@ function groupByNumber(items) {
 export function identifyHumanRoles(bundle, { maintainerMergeThreshold = 3 } = {}) {
   const activity = new Map();
 
-  const touch = (login, role, weight = 1) => {
-    const key = asString(login);
-    if (!key || isBotLogin(key) || looksAutomatedLogin(key)) return;
+  // Accept an author object when the collector supplies one so an explicit
+  // bot account type is honoured, and a bare login for CODEOWNERS-style data.
+  const touch = (author, role, weight = 1) => {
+    const isObject = author !== null && typeof author === 'object';
+    const key = asString(isObject ? author.login : author);
+    const type = isObject ? asString(author.type).toLowerCase() : '';
+    if (!key) return;
+    if (type === 'bot') return;
+    if (type !== 'user' && (isBotLogin(key) || looksAutomatedLogin(key))) return;
     if (!activity.has(key)) {
       activity.set(key, { login: key, roles: new Set(), mergedPrs: 0, approvals: 0, reviews: 0, qaSignals: 0 });
     }
@@ -788,28 +838,35 @@ export function identifyHumanRoles(bundle, { maintainerMergeThreshold = 3 } = {}
   };
 
   for (const pr of toArray(bundle.pullRequests)) {
-    if (pr.mergedAt && pr.author?.login) touch(pr.author.login, 'maintainer');
+    // The merger is not necessarily the author.
+    if (pr.mergedAt && pr.mergedBy?.login) touch(pr.mergedBy, 'maintainer');
     for (const review of toArray(bundle.reviews).filter((r) => (r.pullRequestNumber ?? r.pr) === pr.number)) {
-      if (review.state && /approved/i.test(review.state)) touch(review.author?.login, 'approver');
-      else touch(review.author?.login, 'reviewer');
+      touch(review.author, 'reviewer');
+      if (review.state && /approved/i.test(review.state)) touch(review.author, 'approver');
       if (MANUAL_QA_KEYWORDS.some((pattern) => pattern.test(asString(review.body)))) {
-        touch(review.author?.login, 'manual-qa');
+        touch(review.author, 'manual-qa');
       }
     }
   }
 
   for (const comment of toArray(bundle.reviewComments).concat(toArray(bundle.issueComments))) {
     if (MANUAL_QA_KEYWORDS.some((pattern) => pattern.test(asString(comment.body)))) {
-      touch(comment.author?.login, 'manual-qa');
+      touch(comment.author, 'manual-qa');
     }
   }
 
   for (const release of toArray(bundle.releases)) {
-    if (release.author?.login) touch(release.author.login, 'release-approver');
+    if (release.author?.login) touch(release.author, 'release-approver');
   }
 
-  const codeowners = toArray(bundle.repository?.codeowners);
-  for (const owner of codeowners) touch(owner, 'owner');
+  const codeownerTeams = new Set();
+  for (const owner of toArray(bundle.repository?.codeowners)) {
+    if (asString(owner).includes('/')) {
+      codeownerTeams.add(owner);
+      continue;
+    }
+    touch(owner, 'owner');
+  }
 
   const people = [...activity.values()].map((person) => {
     const roles = new Set(person.roles);
@@ -839,6 +896,7 @@ export function identifyHumanRoles(bundle, { maintainerMergeThreshold = 3 } = {}
       owners: byRole.owner,
       releaseApprovers: byRole['release-approver'],
       manualQa: byRole['manual-qa'],
+      codeownerTeams: codeownerTeams.size,
       totalHumans: people.length,
     },
     people: stableSort(people, (a, b) => a.login.localeCompare(b.login)),

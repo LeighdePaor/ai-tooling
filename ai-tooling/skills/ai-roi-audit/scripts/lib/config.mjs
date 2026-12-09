@@ -148,6 +148,22 @@ function isPositiveNumber(value) {
   return isFiniteNumber(value) && value > 0;
 }
 
+function isIsoDateString(value) {
+  if (typeof value !== 'string' || value.trim() === '') return false;
+  const date = new Date(value);
+  if (Number.isNaN(date.getTime())) return false;
+  // Date parsing silently normalises impossible dates (2026-02-30 -> March 2),
+  // so compare the calendar fields when the value starts with a full date.
+  const match = value.match(/^(\d{4})-(\d{2})-(\d{2})/);
+  if (!match) return true;
+  const [, year, month, day] = match.map(Number);
+  return (
+    date.getUTCFullYear() === year &&
+    date.getUTCMonth() + 1 === month &&
+    date.getUTCDate() === day
+  );
+}
+
 export function validateConfig(config) {
   const errors = [];
   const warnings = [];
@@ -160,11 +176,11 @@ export function validateConfig(config) {
     errors.push('currency must be a three-letter ISO code (e.g. "USD")');
   }
 
-  if (config.since !== undefined && config.since !== null && Number.isNaN(Date.parse(config.since))) {
+  if (config.since !== undefined && config.since !== null && !isIsoDateString(config.since)) {
     errors.push('since must be an ISO date string or null');
   }
 
-  if (config.adoptionDate !== undefined && config.adoptionDate !== null && Number.isNaN(Date.parse(config.adoptionDate))) {
+  if (config.adoptionDate !== undefined && config.adoptionDate !== null && !isIsoDateString(config.adoptionDate)) {
     errors.push('adoptionDate must be an ISO date string or null');
   }
 
@@ -279,8 +295,13 @@ export function validateConfig(config) {
   if (!isNonNegativeNumber(config.testingModel?.calibrationFactor) || config.testingModel.calibrationFactor > 1) {
     errors.push('testingModel.calibrationFactor must be between 0 and 1');
   }
-  for (const [docType, hours] of Object.entries(config.documentationModel?.hoursPerDocType ?? {})) {
-    if (!isNonNegativeNumber(hours)) errors.push(`documentationModel.hoursPerDocType.${docType} must be a non-negative number`);
+  const docRates = config.documentationModel?.hoursPerDocType;
+  if (docRates !== undefined && (docRates === null || typeof docRates !== 'object' || Array.isArray(docRates))) {
+    errors.push('documentationModel.hoursPerDocType must be an object');
+  } else {
+    for (const [docType, hours] of Object.entries(docRates ?? {})) {
+      if (!isNonNegativeNumber(hours)) errors.push(`documentationModel.hoursPerDocType.${docType} must be a non-negative number`);
+    }
   }
   if (!isNonNegativeNumber(config.documentationModel?.calibrationFactor) || config.documentationModel.calibrationFactor > 1) {
     errors.push('documentationModel.calibrationFactor must be between 0 and 1');
@@ -297,17 +318,26 @@ export function validateConfig(config) {
   }
 
   const weights = config.confidence?.weights ?? {};
+  const weightKeys = ['dataCompleteness', 'attributionCertainty', 'repositoryMaturity', 'sampleSize', 'historicalCoverage'];
   let weightTotal = 0;
-  for (const key of ['dataCompleteness', 'attributionCertainty', 'repositoryMaturity', 'sampleSize', 'historicalCoverage']) {
+  for (const key of weightKeys) {
     if (!isPositiveNumber(weights[key])) errors.push(`confidence.weights.${key} must be a positive number`);
     else weightTotal += weights[key];
+  }
+  for (const key of Object.keys(weights)) {
+    if (!weightKeys.includes(key)) errors.push(`confidence.weights.${key} is not a recognised factor`);
   }
   if (weightTotal > 0 && Math.abs(weightTotal - 1) > 0.01) {
     warnings.push(`confidence weights sum to ${round(weightTotal, 3)} and will be normalised`);
   }
-  for (const [key, value] of Object.entries(config.confidence?.caps ?? {})) {
-    if (!isNonNegativeNumber(value) || value > 100) {
-      errors.push(`confidence.caps.${key} must be between 0 and 100`);
+  const caps = config.confidence?.caps;
+  if (caps !== undefined && (caps === null || typeof caps !== 'object' || Array.isArray(caps))) {
+    errors.push('confidence.caps must be an object');
+  } else {
+    for (const [key, value] of Object.entries(caps ?? {})) {
+      if (!isNonNegativeNumber(value) || value > 100) {
+        errors.push(`confidence.caps.${key} must be between 0 and 100`);
+      }
     }
   }
 
@@ -407,7 +437,12 @@ export function resolveToolCost(config, windowMonths = null) {
     };
   }
 
-  const months = clamp(costs.monthsInWindow ?? windowMonths ?? 12, 1, 36);
+  // An explicit monthsInWindow is honoured as configured; only the inferred
+  // window is bounded to a sensible range.
+  const months =
+    costs.monthsInWindow !== undefined && costs.monthsInWindow !== null
+      ? Number(costs.monthsInWindow)
+      : clamp(windowMonths ?? 12, 1, 36);
   // Annual list prices are per year, so a multi-year evidence window needs
   // more than one year of subscription cost. Keep the fraction exact and
   // round only the final monetary amounts.
@@ -428,7 +463,8 @@ export function resolveToolCost(config, windowMonths = null) {
   );
 
   return {
-    total: total > 0 ? total : null,
+    // Tools are configured, so a zero total is a real zero cost, not missing data.
+    total,
     currency,
     basis:
       total > 0

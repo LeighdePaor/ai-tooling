@@ -119,6 +119,7 @@ test('maintainer role is assigned only after the merge threshold', () => {
       number: index + 1,
       mergedAt: '2026-01-01T00:00:00Z',
       author: { login: 'solo-dev' },
+      mergedBy: { login: 'solo-dev' },
     })),
   });
   assert.equal(identifyHumanRoles(bundleFor(1)).summary.maintainers, 0);
@@ -172,9 +173,9 @@ test('pull request attribution splits coding, review and human activity', () => 
 test('human roles are aggregated and exclude bots', () => {
   const roles = identifyHumanRoles({
     pullRequests: [
-      { number: 1, mergedAt: '2026-01-01T00:00:00Z', author: { login: 'maint-lead' } },
-      { number: 2, mergedAt: '2026-01-02T00:00:00Z', author: { login: 'maint-lead' } },
-      { number: 3, mergedAt: '2026-01-03T00:00:00Z', author: { login: 'maint-lead' } },
+      { number: 1, mergedAt: '2026-01-01T00:00:00Z', author: { login: 'maint-lead' }, mergedBy: { login: 'maint-lead' } },
+      { number: 2, mergedAt: '2026-01-02T00:00:00Z', author: { login: 'maint-lead' }, mergedBy: { login: 'maint-lead' } },
+      { number: 3, mergedAt: '2026-01-03T00:00:00Z', author: { login: 'maint-lead' }, mergedBy: { login: 'maint-lead' } },
     ],
     reviews: [
       { pullRequestNumber: 1, author: { login: 'maint-lead' }, state: 'APPROVED', body: 'ok' },

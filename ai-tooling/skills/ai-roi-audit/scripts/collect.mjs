@@ -33,6 +33,10 @@ const REVIEW_THREAD_QUERY = `query($owner: String!, $name: String!, $after: Stri
       pageInfo { hasNextPage endCursor }
       nodes {
         number
+        files(first: 100) {
+          pageInfo { hasNextPage }
+          nodes { path additions deletions changeType }
+        }
         reviewThreads(first: 100) {
           pageInfo { hasNextPage }
           nodes {
@@ -156,13 +160,20 @@ export function normalizeAuthor(value, fallback = {}) {
   };
 }
 
+function normalizeChangeType(value) {
+  const type = asString(value).toLowerCase();
+  if (type === 'deleted' || type === 'removed') return 'removed';
+  if (type === 'added' || type === 'renamed') return type;
+  return type || 'modified';
+}
+
 function normalizeFiles(files) {
   return toArray(files)
     .map((file) => ({
       path: asString(file.path ?? file.filename ?? file),
       additions: Number(file.additions) || 0,
       deletions: Number(file.deletions) || 0,
-      changeType: asString(file.changeType ?? file.status) || 'modified',
+      changeType: normalizeChangeType(file.changeType ?? file.status),
     }))
     .filter((file) => file.path);
 }
@@ -172,7 +183,7 @@ function normalizeReviews(reviews, prNumber) {
     pullRequestNumber: prNumber,
     author: normalizeAuthor(review.author),
     state: asString(review.state) || 'COMMENTED',
-    body: truncate(asString(review.body), 4000),
+    body: truncate(redactSensitive(asString(review.body)), 4000),
     submittedAt: review.submittedAt ?? null,
     commitId: review.commitId ?? null,
   }));
@@ -183,7 +194,7 @@ function normalizePrComments(comments, prNumber) {
     pullRequestNumber: prNumber,
     kind: 'pr-comment',
     author: normalizeAuthor(comment.author),
-    body: truncate(asString(comment.body), 4000),
+    body: truncate(redactSensitive(asString(comment.body)), 4000),
     createdAt: comment.createdAt ?? null,
     path: null,
   }));
@@ -198,8 +209,16 @@ function normalizePrCommits(commits, prNumber) {
       author,
       authorName: author.name,
       date: commit.committedDate ?? commit.authoredDate ?? null,
+      // Keep the headline as the subject, but retain the body for attribution:
+      // AI markers often live only in the body.
       subject: truncate(asString(commit.messageHeadline ?? commit.message), 300),
-      message: truncate(asString(commit.messageHeadline ?? commit.message), 2000),
+      message: truncate(
+        redactSensitive(
+          [asString(commit.messageHeadline), asString(commit.messageBody)].filter(Boolean).join('\n\n') ||
+            asString(commit.message),
+        ),
+        2000,
+      ),
       files: [],
       source: 'github',
     };
@@ -219,9 +238,10 @@ function normalizePr(raw) {
     closedAt: raw.closedAt ?? null,
     mergedAt: raw.mergedAt ?? null,
     mergedBy: raw.mergedBy ? normalizeAuthor(raw.mergedBy) : null,
+    mergeCommit: asString(raw.mergeCommit?.oid ?? raw.mergeCommit) || null,
     baseRefName: asString(raw.baseRefName),
     headRefName: asString(raw.headRefName),
-    body: truncate(asString(raw.body), 8000),
+    body: truncate(redactSensitive(asString(raw.body)), 8000),
     labels: toArray(raw.labels).map((label) => asString(label.name ?? label)),
     additions: Number(raw.additions) || 0,
     deletions: Number(raw.deletions) || 0,
@@ -244,10 +264,10 @@ function normalizeIssue(raw) {
     createdAt: raw.createdAt ?? null,
     closedAt: raw.closedAt ?? null,
     labels: toArray(raw.labels).map((label) => asString(label.name ?? label)),
-    body: truncate(asString(raw.body), 4000),
+    body: truncate(redactSensitive(asString(raw.body)), 4000),
     comments: toArray(raw.comments).map((comment) => ({
       author: normalizeAuthor(comment.author),
-      body: truncate(asString(comment.body), 2000),
+      body: truncate(redactSensitive(asString(comment.body)), 2000),
       createdAt: comment.createdAt ?? null,
     })),
   };
@@ -408,9 +428,9 @@ async function collectGitHub({ run, repo, cwd, since, maxPrs, includeDiscussions
   );
 
   const prFields =
-    'number,title,state,isDraft,author,createdAt,updatedAt,closedAt,mergedAt,mergedBy,baseRefName,headRefName,body,labels,additions,deletions,changedFiles,reviewDecision,files,reviews,comments,commits';
+    'number,title,state,isDraft,author,createdAt,updatedAt,closedAt,mergedAt,mergedBy,mergeCommit,baseRefName,headRefName,body,labels,additions,deletions,changedFiles,reviewDecision,files,reviews,comments,commits';
   const leanPrFields =
-    'number,title,state,isDraft,author,createdAt,updatedAt,closedAt,mergedAt,mergedBy,baseRefName,headRefName,body,labels,additions,deletions,changedFiles,reviewDecision';
+    'number,title,state,isDraft,author,createdAt,updatedAt,closedAt,mergedAt,mergedBy,mergeCommit,baseRefName,headRefName,body,labels,additions,deletions,changedFiles,reviewDecision';
 
   let rawPrs = await attempt(sources, warnings, 'gh:pull-requests', () =>
     ghJson(
@@ -439,11 +459,21 @@ async function collectGitHub({ run, repo, cwd, since, maxPrs, includeDiscussions
   };
   const pullRequests = toArray(rawPrs)
     .map(normalizePr)
-    .filter((pr) =>
-      withinSince(
-        [pr.createdAt, pr.mergedAt, pr.closedAt, pr.updatedAt].filter(Boolean).sort().at(-1) ?? pr.createdAt,
-      ),
-    );
+    .filter((pr) => {
+      if (!sinceTime) return true;
+      // A completed PR is valued in the window where it was created or
+      // merged; a later label or metadata update must not re-credit it.
+      if (pr.mergedAt) return withinSince(pr.createdAt) || withinSince(pr.mergedAt);
+      return withinSince(pr.createdAt) || withinSince(pr.updatedAt);
+    });
+  for (const pr of pullRequests) {
+    // gh pr list pages the PR list, not the nested connections: first 100
+    // entries each. Say so instead of presenting the export as complete.
+    if (pr.files.length >= 100) warnings.push(`PR #${pr.number}: file list truncated at 100; file-based estimates may be incomplete`);
+    if (pr.reviews.length >= 100) warnings.push(`PR #${pr.number}: review list truncated at 100`);
+    if (pr.commits.length >= 100) warnings.push(`PR #${pr.number}: commit list truncated at 100`);
+    if (pr.comments.length >= 100) warnings.push(`PR #${pr.number}: comment list truncated at 100`);
+  }
   const selectedPrNumbers = new Set(pullRequests.map((pr) => Number(pr.number)));
 
   const issues = await attempt(sources, warnings, 'gh:issues', () =>
@@ -498,9 +528,12 @@ async function collectGitHub({ run, repo, cwd, since, maxPrs, includeDiscussions
 
   const reviewThreads = [];
   const inlineComments = [];
+  const fileStatusByPr = new Map();
+  const coveredPrNumbers = new Set();
   if (includeReviewThreads && selectedPrNumbers.size > 0) {
     let after = null;
-    for (let page = 0; page < 20; page += 1) {
+    const maxPages = Math.max(20, Math.ceil(selectedPrNumbers.size / 25) + 2);
+    for (let page = 0; page < maxPages; page += 1) {
       const args = ['api', 'graphql', '-f', `query=${REVIEW_THREAD_QUERY}`, '-f', `owner=${owner}`, '-f', `name=${name}`];
       if (after) args.push('-f', `after=${after}`);
       const response = await attempt(sources, warnings, `gh:review-threads:${page}`, () => ghJson(run, args, cwd));
@@ -508,6 +541,14 @@ async function collectGitHub({ run, repo, cwd, since, maxPrs, includeDiscussions
       const connection = response?.data?.repository?.pullRequests;
       for (const pr of toArray(connection?.nodes)) {
         if (!selectedPrNumbers.has(Number(pr.number))) continue;
+        coveredPrNumbers.add(Number(pr.number));
+        if (pr.files?.pageInfo?.hasNextPage) {
+          warnings.push(`file list for PR #${pr.number} was truncated at 100 in the review-thread query`);
+        }
+        const statuses = new Map(
+          toArray(pr.files?.nodes).map((file) => [asString(file.path), normalizeChangeType(file.changeType)]),
+        );
+        if (statuses.size > 0) fileStatusByPr.set(Number(pr.number), statuses);
         if (pr.reviewThreads?.pageInfo?.hasNextPage) {
           warnings.push(`review threads for PR #${pr.number} were truncated at 100; findings may be missing`);
         }
@@ -524,7 +565,7 @@ async function collectGitHub({ run, repo, cwd, since, maxPrs, includeDiscussions
             isOutdated: Boolean(thread.isOutdated),
             comments: comments.map((comment) => ({
               author: normalizeAuthor(comment.author),
-              body: truncate(asString(comment.body), 2000),
+              body: truncate(redactSensitive(asString(comment.body)), 2000),
               createdAt: comment.createdAt ?? null,
             })),
           });
@@ -533,7 +574,7 @@ async function collectGitHub({ run, repo, cwd, since, maxPrs, includeDiscussions
               pullRequestNumber: pr.number,
               kind: 'review-comment',
               author: normalizeAuthor(comment.author),
-              body: truncate(asString(comment.body), 2000),
+              body: truncate(redactSensitive(asString(comment.body)), 2000),
               createdAt: comment.createdAt ?? null,
               path: thread.path ?? null,
               line: thread.line ?? null,
@@ -545,6 +586,18 @@ async function collectGitHub({ run, repo, cwd, since, maxPrs, includeDiscussions
       }
       if (!connection?.pageInfo?.hasNextPage) break;
       after = connection.pageInfo.endCursor;
+    }
+    if (coveredPrNumbers.size < selectedPrNumbers.size) {
+      warnings.push(
+        `review evidence covered ${coveredPrNumbers.size} of ${selectedPrNumbers.size} selected pull requests`,
+      );
+    }
+    for (const pr of pullRequests) {
+      const statuses = fileStatusByPr.get(Number(pr.number));
+      if (!statuses) continue;
+      // gh pr list may omit per-file status; the GraphQL pass restores it so
+      // deletions are not credited as modifications.
+      pr.files = pr.files.map((file) => ({ ...file, changeType: statuses.get(file.path) ?? file.changeType }));
     }
   }
 
@@ -761,6 +814,19 @@ export async function collectEvidence({
   if (!resolvedRepo && git?.parsedRemote) resolvedRepo = git.parsedRemote;
   if (typeof resolvedRepo === 'string') resolvedRepo = parseRepoFromString(resolvedRepo);
 
+  const requested = typeof requestedRepo === 'string' ? parseRepoFromString(requestedRepo) : requestedRepo;
+  const explicitRemote = Boolean(requested?.owner && requested?.name);
+  // For an explicit remote audit, local evidence is trusted only when the
+  // checkout is verifiably that repository; --git-only is an intentional
+  // local-history workflow.
+  const localRepoMatches =
+    !explicitRemote ||
+    gitOnly ||
+    (git?.parsedRemote
+      ? requested.owner.toLowerCase() === git.parsedRemote.owner.toLowerCase() &&
+        requested.name.toLowerCase() === git.parsedRemote.name.toLowerCase()
+      : false);
+
   let github = null;
   if (!gitOnly && ghTool.available && resolvedRepo?.owner && resolvedRepo?.name) {
     github = await collectGitHub({
@@ -789,7 +855,7 @@ export async function collectEvidence({
       resolvedRepo?.owner && resolvedRepo?.name
         ? `${resolvedRepo.owner}/${resolvedRepo.name}`
         : asString(metadata?.full_name),
-    createdAt: metadata?.created_at ?? git?.firstCommitDate ?? null,
+    createdAt: metadata?.created_at ?? (localRepoMatches ? git?.firstCommitDate : null) ?? null,
     updatedAt: metadata?.updated_at ?? null,
     defaultBranch: metadata?.default_branch ?? null,
     isPrivate: metadata?.private ?? null,
@@ -800,26 +866,23 @@ export async function collectEvidence({
     primaryLanguage: metadata?.language ?? null,
     languages: github?.languages ?? {},
     sizeKb: Number(metadata?.size) || 0,
-    codeowners: github?.codeowners ?? [],
+    codeowners: localRepoMatches ? (github?.codeowners ?? []) : [],
   };
 
-  const workspace = includeWorkspace
-    ? collectWorkspaceMetrics({ cwd, maxFiles: maxWorkspaceFiles })
-    : { available: false, reason: 'workspace scan disabled' };
+  const workspace =
+    includeWorkspace && localRepoMatches
+      ? collectWorkspaceMetrics({ cwd, maxFiles: maxWorkspaceFiles })
+      : {
+          available: false,
+          reason: localRepoMatches ? 'workspace scan disabled' : 'local checkout does not match the requested repository',
+        };
 
   const prCommits = toArray(github?.pullRequests).flatMap((pr) => pr.commits);
   let gitCommits = toArray(git?.commits);
-  const requested = typeof requestedRepo === 'string' ? parseRepoFromString(requestedRepo) : requestedRepo;
-  if (
-    requested?.owner &&
-    requested?.name &&
-    git?.parsedRemote &&
-    (requested.owner.toLowerCase() !== git.parsedRemote.owner.toLowerCase() ||
-      requested.name.toLowerCase() !== git.parsedRemote.name.toLowerCase())
-  ) {
+  if (!localRepoMatches) {
     gitCommits = [];
     warnings.push(
-      `local checkout is ${git.parsedRemote.owner}/${git.parsedRemote.name}, not ${requested.owner}/${requested.name}; local commits were excluded from the audit`,
+      `local checkout could not be verified as ${requested.owner}/${requested.name}; local commits were excluded from the audit and local metadata was ignored`,
     );
   }
   const commitBySha = new Map();
@@ -852,7 +915,8 @@ export async function collectEvidence({
   const reviews = toArray(github?.pullRequests).flatMap((pr) => pr.reviews);
   const prComments = toArray(github?.pullRequests).flatMap((pr) => pr.comments);
   const reviewComments = [
-    ...toArray(github?.inlineComments),
+    // Thread-derived copies come first so deduplication keeps the copy that
+    // carries threadIndex.
     ...toArray(github?.reviewThreads).flatMap((thread, threadIndex) =>
       toArray(thread.comments).map((comment, index) => ({
         pullRequestNumber: thread.pullRequestNumber,
@@ -867,11 +931,14 @@ export async function collectEvidence({
         commentIndex: index,
       })),
     ),
+    ...toArray(github?.inlineComments),
   ];
   const dedupedReviewComments = [];
   const seenComments = new Set();
   for (const comment of reviewComments) {
-    const key = `${comment.pullRequestNumber}|${comment.author?.login}|${comment.path ?? ''}|${comment.createdAt}|${comment.body}`;
+    // Line is part of the identity: two findings with the same text on
+    // different lines are distinct comments.
+    const key = `${comment.pullRequestNumber}|${comment.author?.login}|${comment.path ?? ''}|${comment.line ?? ''}|${comment.createdAt}|${comment.body}`;
     if (seenComments.has(key)) continue;
     seenComments.add(key);
     dedupedReviewComments.push(comment);
@@ -883,12 +950,12 @@ export async function collectEvidence({
     repository,
     workspace,
     git: {
-      topLevel: git?.topLevel ?? null,
-      commitCount: git?.commitCount ?? commits.length,
-      firstCommitDate: git?.firstCommitDate ?? null,
-      tags: git?.tags ?? [],
-      branches: git?.branches ?? [],
-      activeMonths: git?.activeMonths ?? [],
+      topLevel: localRepoMatches ? (git?.topLevel ?? null) : null,
+      commitCount: localRepoMatches ? (git?.commitCount ?? commits.length) : 0,
+      firstCommitDate: localRepoMatches ? (git?.firstCommitDate ?? null) : null,
+      tags: localRepoMatches ? (git?.tags ?? []) : [],
+      branches: localRepoMatches ? (git?.branches ?? []) : [],
+      activeMonths: localRepoMatches ? (git?.activeMonths ?? []) : [],
     },
     pullRequests: toArray(github?.pullRequests).map((pr) => ({
       ...pr,

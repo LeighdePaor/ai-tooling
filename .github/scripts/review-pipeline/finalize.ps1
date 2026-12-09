@@ -1,7 +1,7 @@
 param(
     [Parameter(Mandatory)][string]$Reviewers
 )
-Import-Module (Join-Path $PSScriptRoot 'lib/ReviewPipeline.psm1') -Force
+Import-Module (Join-Path $PSScriptRoot '..' 'lib' 'ReviewPipeline.psm1') -Force
 
 $pr = [int]$env:PR_NUMBER
 $info = Get-PrInfo -Pr $pr

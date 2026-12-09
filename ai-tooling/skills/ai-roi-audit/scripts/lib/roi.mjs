@@ -11,6 +11,7 @@ import {
   classifyFinding,
   classifyFindingOutcome,
   inferAdoptionDate,
+  isFindingLike,
   isFixturePath,
   isMockPath,
   isTestPath,
@@ -43,16 +44,28 @@ export const TOOL_VERSION = '1.0.0';
 const BUG_LABEL = /bug|defect|incident|regression|outage|sev[0-9-]/i;
 const DEPLOY_WORKFLOW = /deploy|release|publish|production|prod|\bcd\b/i;
 
+function prNumberOf(item) {
+  const value = item?.pullRequestNumber ?? item?.pr;
+  if (value === null || value === undefined || value === '') return null;
+  const number = Number(value);
+  return Number.isFinite(number) ? number : null;
+}
+
+function prMatches(item, prNumber) {
+  const number = prNumberOf(item);
+  return number !== null && number === Number(prNumber);
+}
+
 function prReviews(prNumber, reviews) {
-  return reviews.filter((review) => Number(review.pullRequestNumber ?? review.pr) === Number(prNumber));
+  return reviews.filter((review) => prMatches(review, prNumber));
 }
 
 function prReviewComments(prNumber, reviewComments) {
-  return reviewComments.filter((comment) => Number(comment.pullRequestNumber ?? comment.pr) === Number(prNumber));
+  return reviewComments.filter((comment) => prMatches(comment, prNumber));
 }
 
 function prIssueComments(prNumber, issueComments) {
-  return issueComments.filter((comment) => Number(comment.pullRequestNumber ?? comment.pr) === Number(prNumber));
+  return issueComments.filter((comment) => prMatches(comment, prNumber));
 }
 
 function filePaths(pr) {
@@ -62,7 +75,9 @@ function filePaths(pr) {
 export function estimateExpectedManualHours(pr, { reviewCycles = 0, commentCount = 0 } = {}, config) {
   const effort = config.effortModel;
   const files = filePaths(pr);
-  const filesChanged = files.length || Number(pr.changedFiles) || 0;
+  // The aggregate count can exceed the (possibly truncated) file list; never
+  // let a partial list shrink the effort estimate.
+  const filesChanged = Math.max(files.length, Number(pr.changedFiles) || 0);
   const modules = new Set(files.map((file) => topSegments(file, 2))).size;
 
   const fileComponent = Number(effort.hoursPerChangedFile) * Math.min(filesChanged, Number(effort.maxFilesCounted));
@@ -101,7 +116,10 @@ export function codingLeverage({ codingConfidence = 0, reviewConfidence = 0 }, c
 }
 
 function severityMultiplier(severity, config) {
-  return Number(config.reviewModel?.severityMultiplier?.[severity]) || 1;
+  const value = config.reviewModel?.severityMultiplier?.[severity];
+  // An explicit zero disables credit for that severity; only an absent value
+  // falls back to the neutral multiplier.
+  return value === undefined || value === null ? 1 : Number(value);
 }
 
 function severityValue(severity, config) {
@@ -113,35 +131,56 @@ function defectProbability(category, config) {
 }
 
 function sourceForAuthor(author) {
+  const hasIdentity = Boolean(asString(author?.login) || asString(author?.name));
+  if (!hasIdentity) {
+    // An anonymous comment is not evidence of a human reviewer.
+    return { sourceId: 'unknown-review-source', sourceLabel: 'Unknown review source', sourceKind: 'unknown', confidence: 0.1 };
+  }
   const result = classifyIdentity(
     { login: author?.login, name: author?.name, type: author?.type },
     { role: 'review' },
   );
   const top = result.agents[0];
-  if (result.kind === 'human' || (result.kind !== 'bot' && (top?.confidence ?? 0) < MIN_PR_AGENT_CONFIDENCE)) {
-    return { sourceId: 'human-reviewers', sourceLabel: 'Human reviewers', sourceKind: 'human', confidence: 0.9 };
+  if (result.kind === 'bot') {
+    if (top && (top.confidence ?? 0) >= MIN_PR_AGENT_CONFIDENCE) {
+      return { sourceId: top.agentId, sourceLabel: top.label, sourceKind: 'ai', confidence: top.confidence };
+    }
+    // Generic automation (e.g. a rules-based lint bot) is not AI review.
+    return {
+      sourceId: 'automation-review-source',
+      sourceLabel: 'Unclassified automation',
+      sourceKind: 'automation',
+      confidence: top?.confidence ?? 0.1,
+    };
   }
-  if (!top) {
-    return { sourceId: 'unknown-review-source', sourceLabel: 'Unknown review source', sourceKind: 'unknown', confidence: 0.1 };
+  if (top && (top.confidence ?? 0) >= MIN_PR_AGENT_CONFIDENCE) {
+    return { sourceId: top.agentId, sourceLabel: top.label, sourceKind: 'ai', confidence: top.confidence };
   }
-  return {
-    sourceId: top.agentId,
-    sourceLabel: top.label,
-    sourceKind: 'ai',
-    confidence: top.confidence,
-  };
+  return { sourceId: 'human-reviewers', sourceLabel: 'Human reviewers', sourceKind: 'human', confidence: 0.9 };
 }
 
 function findThread(comment, threads) {
+  const list = toArray(threads);
+  // Collected threads keep their original order index on each comment, which
+  // identifies the thread even when two threads repeat the same finding text.
+  if (Number.isInteger(comment.threadIndex) && list[comment.threadIndex]) {
+    const thread = list[comment.threadIndex];
+    if (prMatches(thread, comment.pullRequestNumber)) return thread;
+  }
   const body = asString(comment.body);
-  const match =
-    toArray(threads).find(
-      (thread) =>
-        Number(thread.pullRequestNumber) === Number(comment.pullRequestNumber) &&
-        (thread.path ?? null) === (comment.path ?? null) &&
-        toArray(thread.comments).some((entry) => asString(entry.body) === body),
-    ) ?? null;
-  if (match) return match;
+  const matches = list.filter(
+    (thread) =>
+      prMatches(thread, comment.pullRequestNumber) &&
+      (thread.path ?? null) === (comment.path ?? null) &&
+      toArray(thread.comments).some((entry) => asString(entry.body) === body),
+  );
+  if (matches.length === 1) return matches[0];
+  if (matches.length > 1) {
+    // Ambiguous text match: use the line when it identifies exactly one thread.
+    const byLine = matches.filter((thread) => thread.line === comment.line);
+    if (byLine.length === 1) return byLine[0];
+    return null;
+  }
   if (comment.isThreadResolved !== undefined) {
     return { isResolved: comment.isThreadResolved, path: comment.path ?? null, comments: [] };
   }
@@ -151,19 +190,35 @@ function findThread(comment, threads) {
 function threadReplies(comment, thread) {
   if (!thread) return [];
   const comments = toArray(thread.comments);
+  if (Number.isInteger(comment.commentIndex)) {
+    return comments.slice(comment.commentIndex + 1);
+  }
   const index = comments.findIndex((entry) => asString(entry.body) === asString(comment.body));
   return index >= 0 ? comments.slice(index + 1) : [];
 }
 
-function laterPrCommits(comment, commits) {
+function laterPrCommits(comment, commitsByPr) {
   const created = parseDate(comment.createdAt);
-  return toArray(commits)
-    .filter((commit) => Number(commit.pullRequestNumber) === Number(comment.pullRequestNumber))
-    .filter((commit) => {
-      if (!created) return true;
-      const date = parseDate(commit.date);
-      return !date || date >= created;
-    });
+  // Without a timestamp on the finding, commit order cannot prove that a
+  // commit came later; fall back to thread and reply evidence instead.
+  if (!created) return [];
+  const prNumber = prNumberOf(comment);
+  if (prNumber === null) return [];
+  return toArray(commitsByPr.get(prNumber)).filter((commit) => {
+    const date = parseDate(commit.date);
+    return date !== null && date.getTime() > created.getTime();
+  });
+}
+
+function indexCommitsByPr(commits) {
+  const index = new Map();
+  for (const commit of toArray(commits)) {
+    const prNumber = prNumberOf(commit);
+    if (prNumber === null) continue;
+    if (!index.has(prNumber)) index.set(prNumber, []);
+    index.get(prNumber).push(commit);
+  }
+  return index;
 }
 
 export function findLinkedDefects(issues, finding) {
@@ -181,42 +236,33 @@ export function findLinkedDefects(issues, finding) {
   });
 }
 
-const FINDING_INDICATOR =
-  /\b(?:bug|issue|error|security|vulnerab|null|race|performance|should|consider|suggest|fix|missing|incorrect|wrong|leak|deprecated|breaking|test|coverage)\b/i;
-
-/**
- * PR conversation comments are noisy ("approved", "thanks"). Only treat one
- * as a review finding when it reads like one; inline comments and review
- * summaries are findings by construction.
- */
-export function isFindingLike({ channel, body }) {
-  if (channel === 'review-comment' || channel === 'review-summary') return true;
-  const text = asString(body).trim();
-  return text.length >= 40 && FINDING_INDICATOR.test(text);
-}
-
 function buildFindingCandidates(bundle) {
   const candidates = [];
   for (const comment of toArray(bundle.reviewComments)) {
     // Thread replies keep informing the outcome check, but only the original
     // comment is a finding.
     if (Number(comment.commentIndex) > 0) continue;
+    const pullRequestNumber = prNumberOf(comment);
     candidates.push({
-      id: `review-comment:${comment.pullRequestNumber}:${comment.path ?? '-'}:${comment.createdAt ?? '-'}:${candidates.length}`,
+      id: `review-comment:${pullRequestNumber ?? 'unknown'}:${comment.path ?? '-'}:${comment.createdAt ?? '-'}:${candidates.length}`,
       channel: 'review-comment',
-      pullRequestNumber: Number(comment.pullRequestNumber),
+      pullRequestNumber,
       author: comment.author,
       body: asString(comment.body),
       path: comment.path ?? null,
+      line: comment.line ?? null,
       createdAt: comment.createdAt ?? null,
       isThreadResolved: comment.isThreadResolved,
+      threadIndex: comment.threadIndex,
+      commentIndex: comment.commentIndex,
     });
   }
   for (const comment of toArray(bundle.issueComments)) {
+    const pullRequestNumber = prNumberOf(comment);
     candidates.push({
-      id: `pr-comment:${comment.pullRequestNumber}:${comment.createdAt ?? '-'}:${candidates.length}`,
+      id: `pr-comment:${pullRequestNumber ?? 'unknown'}:${comment.createdAt ?? '-'}:${candidates.length}`,
       channel: 'pr-comment',
-      pullRequestNumber: Number(comment.pullRequestNumber),
+      pullRequestNumber,
       author: comment.author,
       body: asString(comment.body),
       path: null,
@@ -224,11 +270,11 @@ function buildFindingCandidates(bundle) {
     });
   }
   for (const review of toArray(bundle.reviews)) {
-    if (asString(review.body).length < 200) continue;
+    const pullRequestNumber = prNumberOf(review);
     candidates.push({
-      id: `review-summary:${review.pullRequestNumber}:${review.submittedAt ?? '-'}:${candidates.length}`,
+      id: `review-summary:${pullRequestNumber ?? 'unknown'}:${review.submittedAt ?? '-'}:${candidates.length}`,
       channel: 'review-summary',
-      pullRequestNumber: Number(review.pullRequestNumber),
+      pullRequestNumber,
       author: review.author,
       body: asString(review.body),
       path: null,
@@ -241,7 +287,7 @@ function buildFindingCandidates(bundle) {
 export function computeFindings(bundle, config) {
   const candidates = buildFindingCandidates(bundle);
   const threads = toArray(bundle.reviewThreads);
-  const commits = toArray(bundle.commits);
+  const commitsByPr = indexCommitsByPr(bundle.commits);
   const issues = toArray(bundle.issues);
   const maxPerPrPerAgent = Number(config.reviewModel?.maxFindingsPerPrPerAgent) || 10;
 
@@ -253,7 +299,7 @@ export function computeFindings(bundle, config) {
     const outcome = classifyFindingOutcome({
       comment: candidate,
       thread,
-      laterCommits: laterPrCommits(candidate, commits),
+      laterCommits: laterPrCommits(candidate, commitsByPr),
       replies,
     });
     const credit = outcomeCredit(outcome.outcome, {
@@ -382,9 +428,10 @@ function classifyTestFiles(files) {
     const path = asString(file.path ?? file);
     if (!path) continue;
     if (asString(file.changeType).toLowerCase() === 'removed') continue;
-    if (isTestPath(path)) buckets.test.push(path);
+    // Specific fixture and mock rules win over the general test-directory rule.
+    if (isFixturePath(path)) buckets.fixture.push(path);
     else if (isMockPath(path)) buckets.mock.push(path);
-    else if (isFixturePath(path)) buckets.fixture.push(path);
+    else if (isTestPath(path)) buckets.test.push(path);
   }
   return buckets;
 }
@@ -423,7 +470,7 @@ function estimateTesting(pullRequests, attributionByNumber, config, blendedRate)
 function estimateDocumentation(pullRequests, attributionByNumber, config, blendedRate) {
   const model = config.documentationModel;
   let hours = 0;
-  const byType = {};
+  const rawByType = {};
   const contributions = [];
   for (const pr of pullRequests) {
     const attribution = attributionByNumber.get(pr.number);
@@ -439,14 +486,16 @@ function estimateDocumentation(pullRequests, attributionByNumber, config, blende
         Number(model.calibrationFactor);
       if (credited <= 0) continue;
       hours += credited;
-      byType[docType] = round((byType[docType] ?? 0) + credited, 2);
+      rawByType[docType] = (rawByType[docType] ?? 0) + credited;
       contributions.push({ pullRequestNumber: pr.number, path, docType, hours: round(credited, 2) });
     }
   }
   return {
     hours: round(hours, 2),
     value: round(hours * blendedRate, 2),
-    byType,
+    byType: Object.fromEntries(
+      Object.entries(rawByType).map(([docType, value]) => [docType, round(value, 2)]),
+    ),
     contributions,
   };
 }
@@ -478,11 +527,39 @@ function estimateEngineering(pullRequests, attributionByNumber, reviews, reviewC
   }
 
   // Commits outside a pull request (direct pushes, squash-merged history,
-  // git-only mode) still carry AI attribution. Credit them conservatively.
+  // git-only mode) still carry AI attribution. Credit them conservatively,
+  // but not when the commit is already represented by a collected PR: a
+  // squash commit keeps its PR reference or the PR's merge SHA.
+  const prByMergeSha = new Map();
+  const collectedPrNumbers = new Set();
+  for (const pr of toArray(pullRequests)) {
+    collectedPrNumbers.add(Number(pr.number));
+    for (const sha of [pr.mergeCommit, pr.mergeCommitSha, pr.squashCommit]) {
+      if (sha) prByMergeSha.set(String(sha), Number(pr.number));
+    }
+  }
+  const linkedPrNumber = (commit) => {
+    const direct = prNumberOf(commit);
+    if (direct !== null) return direct;
+    const bySha = prByMergeSha.get(asString(commit.sha));
+    if (bySha !== undefined) return bySha;
+    const reference = asString(commit.message ?? commit.subject).match(/(?:\(#|Merge pull request #|PR #)(\d+)/i);
+    if (reference && collectedPrNumbers.has(Number(reference[1]))) return Number(reference[1]);
+    return null;
+  };
   const unlinkedReports = toArray(commits)
-    .filter((commit) => commit.pullRequestNumber === null || commit.pullRequestNumber === undefined)
+    .filter((commit) => linkedPrNumber(commit) === null)
     .map((commit) => classifyCommit(commit));
-  const attributed = unlinkedReports.filter((report) => report.agents.length > 0);
+  const attributed = unlinkedReports
+    .filter((report) => report.agents.some((agent) => (agent.confidence ?? 0) >= MIN_PR_AGENT_CONFIDENCE))
+    .map((report) => ({
+      ...report,
+      confidence: Math.max(
+        ...report.agents
+          .filter((agent) => (agent.confidence ?? 0) >= MIN_PR_AGENT_CONFIDENCE)
+          .map((agent) => agent.confidence ?? 0),
+      ),
+    }));
   const counted = Math.min(attributed.length, Number(config.effortModel.maxCommitsCounted));
   const commitMeanConfidence = attributed.length > 0 ? mean(attributed.map((report) => report.confidence)) : 0;
   const commitHours =
@@ -509,7 +586,13 @@ function estimateEngineering(pullRequests, attributionByNumber, reviews, reviewC
 
 function estimateDelivery(bundle, pullRequests, attributionByNumber, adoption, config, blendedRate) {
   const model = config.deliveryModel;
-  const merged = pullRequests.filter((pr) => pr.mergedAt && pr.createdAt);
+  // Validate lead times before forming cohorts so gating, medians, multiplier,
+  // confidence and reported sample counts all use the same samples.
+  const merged = pullRequests.filter((pr) => {
+    const created = parseDate(pr.createdAt);
+    const mergedAt = parseDate(pr.mergedAt);
+    return created !== null && mergedAt !== null && mergedAt.getTime() >= created.getTime();
+  });
   const adoptionDate = parseDate(adoption.date);
   const before = adoptionDate ? merged.filter((pr) => parseDate(pr.mergedAt) < adoptionDate) : [];
   const after = adoptionDate
@@ -542,7 +625,13 @@ function estimateDelivery(bundle, pullRequests, attributionByNumber, adoption, c
       after.length *
       Number(model.calibrationFactor) *
       clamp(adoption.confidence, 0, 1);
-    reason = `median lead time fell from ${medianBefore}h to ${medianAfter}h across ${after.length} AI-assisted pull requests (calibrated by adoption confidence ${adoption.confidence})`;
+    if (medianAfter < medianBefore) {
+      reason = `median lead time fell from ${medianBefore}h to ${medianAfter}h across ${after.length} AI-assisted pull requests (calibrated by adoption confidence ${adoption.confidence})`;
+    } else if (medianAfter > medianBefore) {
+      reason = `median lead time rose from ${medianBefore}h to ${medianAfter}h across ${after.length} AI-assisted pull requests, so no acceleration is credited`;
+    } else {
+      reason = `median lead time was unchanged at ${medianBefore}h across ${after.length} AI-assisted pull requests, so no acceleration is credited`;
+    }
   }
 
   const dora = computeDora(bundle, adoptionDate, config);
@@ -568,7 +657,10 @@ function estimateDelivery(bundle, pullRequests, attributionByNumber, adoption, c
 function computeDora(bundle, adoptionDate, config) {
   const runs = toArray(bundle.workflowRuns);
   const deploys = runs.filter((run) => DEPLOY_WORKFLOW.test(`${run.name} ${run.workflowName}`));
-  const failed = deploys.filter((run) => /failure|timed_out|startup_failure/i.test(asString(run.conclusion)));
+  // Queued or in-progress runs have no outcome yet; they must not dilute the
+  // change failure rate.
+  const completedDeploys = deploys.filter((run) => asString(run.conclusion));
+  const failed = completedDeploys.filter((run) => /failure|timed_out|startup_failure/i.test(asString(run.conclusion)));
   const dated = deploys.map((run) => parseDate(run.createdAt)).filter(Boolean).sort((a, b) => a - b);
   const spanDays = dated.length > 1 ? (dated.at(-1) - dated[0]) / 86_400_000 : 0;
 
@@ -578,14 +670,18 @@ function computeDora(bundle, adoptionDate, config) {
       /\bincident\b|\boutage\b/i.test(asString(issue.title)),
   );
   const recoveryHours = incidents
-    .filter((issue) => issue.createdAt && issue.closedAt)
-    .map((issue) => (parseDate(issue.closedAt) - parseDate(issue.createdAt)) / 3_600_000)
-    .filter((value) => Number.isFinite(value) && value >= 0);
+    .map((issue) => {
+      const created = parseDate(issue.createdAt);
+      const closed = parseDate(issue.closedAt);
+      return created && closed ? (closed.getTime() - created.getTime()) / 3_600_000 : null;
+    })
+    .filter((value) => value !== null && Number.isFinite(value) && value >= 0);
 
   const deploymentFrequencyPerWeek =
     spanDays > 0 ? round((deploys.length / spanDays) * 7, 2) : null;
-  const changeFailureRate = deploys.length > 0 ? round((failed.length / deploys.length) * 100, 1) : null;
-  const mttrHours = recoveryHours.length > 0 ? round(median(recoveryHours), 2) : null;
+  const changeFailureRate =
+    completedDeploys.length > 0 ? round((failed.length / completedDeploys.length) * 100, 1) : null;
+  const mttrHours = recoveryHours.length > 0 ? round(mean(recoveryHours), 2) : null;
   const testLikeRuns = runs.filter((run) => /test|ci|build|lint/i.test(`${run.name} ${run.workflowName}`));
   const failedTestRuns = testLikeRuns.filter((run) => /failure|timed_out|startup_failure/i.test(asString(run.conclusion)));
 
@@ -670,7 +766,14 @@ function computeIssueStats(issues) {
   };
 }
 
-function windowMonthsFor(bundle) {  const dates = [
+function windowMonthsFor(bundle) {
+  // The selected collection window is the most faithful cost period.
+  const since = parseDate(bundle.collection?.since);
+  const collectedAt = parseDate(bundle.collection?.collectedAt);
+  if (since && collectedAt && collectedAt.getTime() > since.getTime()) {
+    return clamp(monthsBetween(since, collectedAt) ?? 12, 1, 36);
+  }
+  const dates = [
     ...toArray(bundle.pullRequests).flatMap((pr) => [pr.createdAt, pr.mergedAt]),
     ...toArray(bundle.commits).map((commit) => commit.date),
     ...toArray(bundle.releases).map((release) => release.createdAt ?? release.publishedAt),
@@ -722,6 +825,15 @@ function buildLimitations(bundle, config, confidence) {
 
 function toolCostMissing(config) {
   return toArray(config.aiToolCosts?.tools).length === 0;
+}
+
+function evidenceDigest(bundle) {
+  // The collector hashes the bundle before writing the digest into it, so the
+  // digest field itself is excluded. A supplied digest is reused only when it
+  // still matches the evidence; edited evidence gets a fresh digest.
+  const { evidenceSha256, ...evidence } = bundle ?? {};
+  const computed = sha256Hex(canonicalJson(evidence));
+  return evidenceSha256 && evidenceSha256 === computed ? evidenceSha256 : computed;
 }
 
 export function runAudit({ bundle, config, now = new Date(), runId, configPath = null, configHashValue = null }) {
@@ -819,6 +931,7 @@ export function runAudit({ bundle, config, now = new Date(), runId, configPath =
     hasDeliverySamples:
       delivery.leadTime.beforeSamples >= Number(config.deliveryModel.minSampleSize) &&
       delivery.leadTime.afterSamples >= Number(config.deliveryModel.minSampleSize),
+    deliveryEnabled: Boolean(config.deliveryModel.enabled),
     deliverySamples: { before: delivery.leadTime.beforeSamples, after: delivery.leadTime.afterSamples },
   });
 
@@ -847,7 +960,7 @@ export function runAudit({ bundle, config, now = new Date(), runId, configPath =
     run: {
       runId,
       generatedAt: now.toISOString(),
-      evidenceSha256: bundle.evidenceSha256 ?? sha256Hex(canonicalJson(bundle)),
+      evidenceSha256: evidenceDigest(bundle),
       configHash: configHashValue,
       configPath,
       mode: bundle.collection?.mode ?? 'offline',
@@ -1036,6 +1149,8 @@ export function mergeHistory(existing, entry, options) {
 }
 
 export function createRunId(now = new Date()) {
-  return `run-${now.toISOString().replace(/[-:]/g, '').replace(/\.\d{3}Z$/, 'Z')}`;
+  // Keep milliseconds so two runs in the same second cannot overwrite each
+  // other's reports.
+  return `run-${now.toISOString().replace(/[-:]/g, '').replace(/\.(\d{3})Z$/, '$1Z')}`;
 }
 

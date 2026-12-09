@@ -78,7 +78,10 @@ export function parseCliArgs(argv) {
     const next = () => {
       index += 1;
       if (index >= argv.length) throw new Error(`${arg} requires a value`);
-      return argv[index];
+      const value = argv[index];
+      // A following option is a missing operand, not a path named "--x".
+      if (value.startsWith('--')) throw new Error(`${arg} requires a value, got option ${value}`);
+      return value;
     };
     switch (arg) {
       case '--offline': options.offline = next(); break;
@@ -104,8 +107,14 @@ export function parseCliArgs(argv) {
   if (!['executive', 'engineering', 'json'].includes(options.format)) {
     throw new Error('--format must be executive, engineering or json');
   }
-  if (Number.isNaN(options.maxPrs) || options.maxPrs <= 0) {
-    throw new Error('--max-prs must be a positive number');
+  if (!Number.isInteger(options.maxPrs) || options.maxPrs <= 0) {
+    throw new Error('--max-prs must be a positive integer');
+  }
+  if (options.since !== null && Number.isNaN(Date.parse(options.since))) {
+    throw new Error('--since must be an ISO date');
+  }
+  if (options.now !== null && Number.isNaN(Date.parse(options.now))) {
+    throw new Error('--now must be an ISO date');
   }
   return options;
 }
@@ -171,8 +180,10 @@ function writeReports({ result, outDir, historyPath, writeHistory, historyLimit 
     if (existsSync(historyPath)) {
       try {
         existing = readJsonFile(historyPath);
-      } catch {
-        existing = null;
+      } catch (error) {
+        // Refuse to overwrite a file we cannot read: it may still hold
+        // recoverable trend records.
+        throw new Error(`cannot read existing history at ${historyPath}: ${error.message}`);
       }
     }
     const history = mergeHistory(existing, historyEntry(result), { limit: historyLimit });

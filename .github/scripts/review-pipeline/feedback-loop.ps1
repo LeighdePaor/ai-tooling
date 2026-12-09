@@ -2,7 +2,7 @@ param(
     # 'true' or 'false' as rendered by the workflow expression.
     [string]$CommitResults = 'true'
 )
-Import-Module (Join-Path $PSScriptRoot 'lib/ReviewPipeline.psm1') -Force
+Import-Module (Join-Path $PSScriptRoot '..' 'lib' 'ReviewPipeline.psm1') -Force
 
 $pr = [int]$env:PR_NUMBER
 Add-PrLabel -Pr $pr -Name 'ready-for-feedback-loop'

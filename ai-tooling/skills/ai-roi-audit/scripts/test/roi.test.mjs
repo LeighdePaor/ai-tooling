@@ -78,9 +78,13 @@ test('AI leverage is capped and calibration reduces it', () => {
   assert.equal(none.credited, 0);
 });
 
-test('run id is timestamped and stable for a given clock', () => {
-  assert.equal(createRunId(now), 'run-20260630T120000Z');
-  assert.match(createRunId(new Date('2026-01-02T03:04:05.006Z')), /^run-20260102T030405Z$/);
+test('run id is timestamped, keeps milliseconds and is stable for a given clock', () => {
+  assert.equal(createRunId(now), 'run-20260630T120000000Z');
+  assert.equal(createRunId(new Date('2026-01-02T03:04:05.006Z')), 'run-20260102T030405006Z');
+  assert.notEqual(
+    createRunId(new Date('2026-01-02T03:04:05.006Z')),
+    createRunId(new Date('2026-01-02T03:04:05.007Z')),
+  );
 });
 
 test('the audit is reproducible for the same evidence, config, clock and run id', () => {
