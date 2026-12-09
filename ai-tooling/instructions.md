@@ -50,6 +50,7 @@ Reusable workflows. Full detail and the `<stack>-verify` contract: [`skills/READ
 | [`backlog`](skills/backlog/SKILL.md) | Capturing, reviewing or changing deferred work in the committed ledger `ai-tooling/work/plans/backlog.md` — add, list, update, groom, promote or close an item. |
 | [`cve-remediation`](skills/cve-remediation/SKILL.md) | A dependency audit, scanner or advisory reports a vulnerable dependency (CVE) — pins the minimum fixed version, verifies the build, proves the CVE is gone. |
 | [`gradle-verify`](skills/gradle-verify/SKILL.md) | You need a Gradle build/test/coverage run without burning context on build logs — reports a terse `BUILD:`/`COVERAGE:` sentinel. |
+| [`ai-roi-audit`](skills/ai-roi-audit/SKILL.md) | You need an evidence-based estimate of engineering, review, testing, documentation and defect-prevention value created by AI coding and review agents, with confidence scores. |
 | [`grill-me`](skills/grill-me/SKILL.md) | A request is ambiguous and you need to interview the user to consensus before planning. |
 | [`pr-summary`](skills/pr-summary/SKILL.md) | Writing a PR description or branch summary in the repository's established style. |
 | [`signin`](skills/signin/SKILL.md) | Starting or resuming a session — loads `work/handover/` context instead of scanning the repository. Read-only. |
