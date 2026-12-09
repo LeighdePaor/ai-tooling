@@ -1,0 +1,129 @@
+name: Review pipeline (reusable)
+
+# Deterministic AI review orchestration.
+#
+# Non-production branches: Greptile -> remediation -> CodeRabbit -> remediation
+# Production branches:     Gemini   -> remediation -> Copilot    -> remediation
+# Then: review-feedback-loop -> ready for merge.
+#
+# The router (pr-router.yml) decides the route and passes the reviewer order.
+
+on:
+  workflow_call:
+    inputs:
+      pr_number:
+        required: true
+        type: number
+      base_ref:
+        required: true
+        type: string
+      head_ref:
+        required: true
+        type: string
+      route:
+        required: true
+        type: string
+      reviewers:
+        description: Comma-separated reviewer order, e.g. "greptile,coderabbit"
+        required: true
+        type: string
+      max_attempts:
+        required: false
+        type: number
+        default: 3
+      review_timeout_minutes:
+        required: false
+        type: number
+        default: 30
+    secrets:
+      AGENT_COMMAND:
+        required: false
+      AGENT_GH_TOKEN:
+        required: false
+
+permissions:
+  contents: write
+  pull-requests: write
+  issues: write
+
+env:
+  PR_NUMBER: ${{ inputs.pr_number }}
+  BASE_REF: ${{ inputs.base_ref }}
+  GH_TOKEN: ${{ github.token }}
+
+jobs:
+  greptile:
+    if: ${{ contains(format(',{0},', inputs.reviewers), ',greptile,') }}
+    uses: ./.github/workflows/reviewer.yml
+    with:
+      pr_number: ${{ inputs.pr_number }}
+      reviewer: greptile
+      blocking_policy: severity
+      timeout_minutes: ${{ inputs.review_timeout_minutes }}
+      max_attempts: ${{ inputs.max_attempts }}
+    secrets: inherit
+
+  coderabbit:
+    needs: greptile
+    if: ${{ !cancelled() && needs.greptile.result == 'success' && contains(format(',{0},', inputs.reviewers), ',coderabbit,') }}
+    uses: ./.github/workflows/reviewer.yml
+    with:
+      pr_number: ${{ inputs.pr_number }}
+      reviewer: coderabbit
+      blocking_policy: severity
+      timeout_minutes: ${{ inputs.review_timeout_minutes }}
+      max_attempts: ${{ inputs.max_attempts }}
+    secrets: inherit
+
+  gemini:
+    if: ${{ contains(format(',{0},', inputs.reviewers), ',gemini,') }}
+    uses: ./.github/workflows/reviewer.yml
+    with:
+      pr_number: ${{ inputs.pr_number }}
+      reviewer: gemini
+      blocking_policy: severity
+      timeout_minutes: ${{ inputs.review_timeout_minutes }}
+      max_attempts: ${{ inputs.max_attempts }}
+    secrets: inherit
+
+  copilot:
+    needs: gemini
+    if: ${{ !cancelled() && needs.gemini.result == 'success' && contains(format(',{0},', inputs.reviewers), ',copilot,') }}
+    uses: ./.github/workflows/reviewer.yml
+    with:
+      pr_number: ${{ inputs.pr_number }}
+      reviewer: copilot
+      blocking_policy: approval
+      timeout_minutes: ${{ inputs.review_timeout_minutes }}
+      max_attempts: ${{ inputs.max_attempts }}
+    secrets: inherit
+
+  feedback:
+    needs: [greptile, coderabbit, gemini, copilot]
+    if: >-
+      ${{
+        !cancelled() &&
+        needs.greptile.result != 'failure' && needs.greptile.result != 'cancelled' &&
+        needs.coderabbit.result != 'failure' && needs.coderabbit.result != 'cancelled' &&
+        needs.gemini.result != 'failure' && needs.gemini.result != 'cancelled' &&
+        needs.copilot.result != 'failure' && needs.copilot.result != 'cancelled'
+      }}
+    uses: ./.github/workflows/review-feedback-loop.yml
+    with:
+      pr_number: ${{ inputs.pr_number }}
+      base_ref: ${{ inputs.base_ref }}
+    secrets: inherit
+
+  finalize:
+    needs: feedback
+    if: ${{ needs.feedback.result == 'success' }}
+    runs-on: ubuntu-latest
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - name: Mark ready for merge
+        shell: pwsh
+        run: >
+          ./.github/scripts/review-pipeline/finalize.ps1
+          -Reviewers '${{ inputs.reviewers }}'

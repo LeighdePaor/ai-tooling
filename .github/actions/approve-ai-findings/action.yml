@@ -1,0 +1,72 @@
+name: Approve AI findings
+description: Resolve open AI review threads and mark the pull request as AI-approved after a maintainer override.
+
+inputs:
+  pr-number:
+    description: Pull request number
+    required: true
+  token:
+    description: Token with pull-requests write and contents read
+    required: true
+  reviewers:
+    description: Comma-separated reviewer logins to resolve threads for
+    required: false
+    default: 'greptile,coderabbit,gemini,copilot'
+
+runs:
+  using: composite
+  steps:
+    - name: Resolve AI review threads and approve
+      shell: pwsh
+      env:
+        GH_TOKEN: ${{ inputs.token }}
+        PR_NUMBER: ${{ inputs.pr-number }}
+        REVIEWER_PATTERNS: ${{ inputs.reviewers }}
+      run: |
+        $ErrorActionPreference = 'Stop'
+        $owner, $name = $env:GITHUB_REPOSITORY -split '/', 2
+        $patterns = @($env:REVIEWER_PATTERNS -split ',' | Where-Object { $_ })
+
+        $query = @'
+        query($owner: String!, $name: String!, $pr: Int!, $cursor: String) {
+          repository(owner: $owner, name: $name) {
+            pullRequest(number: $pr) {
+              reviewThreads(first: 100, after: $cursor) {
+                pageInfo { hasNextPage endCursor }
+                nodes {
+                  id
+                  isResolved
+                  comments(first: 1) { nodes { author { login } } }
+                }
+              }
+            }
+          }
+        }
+        '@
+
+        $threads = @()
+        $cursor = $null
+        while ($true) {
+          $arguments = @('api', 'graphql', '-f', "query=$query", '-F', "owner=$owner", '-F', "name=$name", '-F', "pr=$env:PR_NUMBER")
+          if ($cursor) { $arguments += @('-F', "cursor=$cursor") }
+          $response = (& gh @arguments) -join "`n" | ConvertFrom-Json
+          $connection = $response.data.repository.pullRequest.reviewThreads
+          $threads += @($connection.nodes)
+          if (-not $connection.pageInfo.hasNextPage) { break }
+          $cursor = $connection.pageInfo.endCursor
+        }
+
+        $targets = @($threads | Where-Object {
+            -not $_.isResolved -and
+            $_.comments.nodes.Count -gt 0 -and
+            @($patterns | Where-Object { $_.comments.nodes[0].author.login -match $_ }).Count -gt 0
+          })
+
+        foreach ($thread in $targets) {
+            $mutation = 'mutation($threadId: ID!) { resolveReviewThread(input: {threadId: $threadId}) { thread { id isResolved } } }'
+            & gh api graphql -f "query=$mutation" -F "threadId=$($thread.id)" | Out-Null
+            Write-Host "Resolved thread $($thread.id)"
+        }
+
+        & gh pr edit $env:PR_NUMBER --add-label 'approved:ai'
+        Write-Host "Resolved $($targets.Count) AI review thread(s) and applied approved:ai."

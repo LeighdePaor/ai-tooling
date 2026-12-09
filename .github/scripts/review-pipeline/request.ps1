@@ -1,0 +1,76 @@
+param(
+    [Parameter(Mandatory)][string]$Reviewer,
+    [int]$TimeoutMinutes = 30,
+    [ValidateSet('severity', 'approval')][string]$BlockingPolicy = 'severity'
+)
+Import-Module (Join-Path $PSScriptRoot 'lib/ReviewPipeline.psm1') -Force
+
+$pr = [int]$env:PR_NUMBER
+$info = Get-PrInfo -Pr $pr
+$head = $info.headRefOid
+
+if (Test-OverrideMarker -Pr $pr) {
+    Set-ReviewerLabels -Pr $pr -Reviewer $Reviewer -Passed $true
+    Update-PipelineStatus -Pr $pr -Reviewer $Reviewer -Status 'overridden' -Next 'override approved by maintainer'
+    Write-GithubOutput @{ blocking = 'false'; overridden = 'true'; review_state = 'OVERRIDDEN'; blocking_count = 0 }
+    Write-GithubSummary "### $Reviewer review`n`nOverride approved by a maintainer - stage marked as passed."
+    exit 0
+}
+
+$requestResult = Request-Reviewer -Pr $pr -Reviewer $Reviewer
+Write-Host $requestResult
+Update-PipelineStatus -Pr $pr -Reviewer $Reviewer -Status 'waiting' -Next 'review in progress'
+
+$review = Wait-ReviewerReview -Pr $pr -Reviewer $Reviewer -HeadSha $head -TimeoutMinutes $TimeoutMinutes -StopOnOverride
+if (-not $review) {
+    Set-ReviewerLabels -Pr $pr -Reviewer $Reviewer -Passed $true
+    Update-PipelineStatus -Pr $pr -Reviewer $Reviewer -Status 'overridden' -Next 'override approved by maintainer'
+    Write-GithubOutput @{ blocking = 'false'; overridden = 'true'; review_state = 'OVERRIDDEN'; blocking_count = 0 }
+    exit 0
+}
+
+$evaluation = Get-ReviewEvaluation -Pr $pr -Reviewer $Reviewer -HeadSha $head -BlockingPolicy $BlockingPolicy
+Set-ReviewerLabels -Pr $pr -Reviewer $Reviewer -Passed (-not $evaluation.Blocking)
+
+$next = if ($evaluation.Blocking) {
+    "remediate $($evaluation.BlockingCount) blocking finding(s)"
+}
+else {
+    'advance to next stage'
+}
+$status = if ($evaluation.Blocking) { 'failed' } else { 'passed' }
+Update-PipelineStatus -Pr $pr -Reviewer $Reviewer -Status $status -Blocking $evaluation.BlockingCount `
+    -Next $next
+
+$counts = $evaluation.Counts
+Write-GithubOutput @{
+    blocking       = $evaluation.Blocking.ToString().ToLowerInvariant()
+    blocking_count = $evaluation.BlockingCount
+    critical       = $counts['critical']
+    high           = $counts['high']
+    medium         = $counts['medium']
+    low            = $counts['low']
+    unknown        = $counts['unknown']
+    review_state   = $evaluation.ReviewState
+    review_url     = $evaluation.ReviewUrl
+    approved       = $evaluation.Approved.ToString().ToLowerInvariant()
+}
+
+$summary = @(
+    "### $Reviewer review",
+    '',
+    "- State: ``$($evaluation.ReviewState)``",
+    "- Blocking findings: **$($evaluation.BlockingCount)** (critical $($counts['critical']) · high $($counts['high']) · medium $($counts['medium']) · low $($counts['low']) · unknown $($counts['unknown']))",
+    "- Blocking policy: ``$BlockingPolicy``",
+    ''
+)
+if ($evaluation.Findings.Count -gt 0) {
+    $summary += '| Severity | File | Finding |'
+    $summary += '| --- | --- | --- |'
+    foreach ($finding in $evaluation.Findings) {
+        $firstLine = ($finding.Body -split "`n")[0]
+        $firstLine = $firstLine.Substring(0, [Math]::Min(120, $firstLine.Length)) -replace '\|', '\|'
+        $summary += "| $($finding.Severity) | $($finding.Path):$($finding.Line) | $firstLine |"
+    }
+}
+Write-GithubSummary ($summary -join "`n")
