@@ -4,7 +4,7 @@
 - Date: 2026-12-09T23:05:18Z
 - Repository: LeighdePaor/ai-tooling
 - Branch: add-ai-roi-audit
-- Commit: 09736e5
+- Commit: d4c70a4
 - Agent: AI assistant using Copilot SDK in VS Code
 
 ## Project Summary
@@ -14,6 +14,7 @@ Working PR #4 (`feat(skills): add ai-roi-audit skill`): fixing the failing revie
 ## Work Completed This Session
 
 - Fixed the failing `route` check: all six `.github/scripts/review-pipeline/*.ps1` imported the shared module from `$PSScriptRoot/lib/ReviewPipeline.psm1`, but it lives at `.github/scripts/lib/ReviewPipeline.psm1`. They now use `Join-Path $PSScriptRoot '..' 'lib' 'ReviewPipeline.psm1'`; the module loads successfully.
+- Fixed the next `route` failure exposed by that fix (run 48427118534): `Confirm-Label` passed an empty `--description` element to the mandatory `[string[]]$Arguments` parameter, which PowerShell rejects with "Cannot bind argument ... empty string". It now omits an empty description. `Invoke-Gh` also separates stderr from stdout so gh hint/diagnostic lines cannot corrupt JSON parsing, and includes stderr in thrown errors. Router replayed end-to-end locally with a fake `gh`: ROUTER OK and valid state JSON.
 - Loaded all 150 PR review threads (125 unresolved) into `work/reviews/pr4-threads.json`, with digests `pr4-index.txt` and `pr4-unresolved.md`.
 - Fixed findings in `ai-roi-audit` JS libraries and kept the 80-test suite green throughout:
   - `lib/roi.mjs` (~21 findings): partial file lists no longer shrink effort; explicit zero severity multiplier honoured; anonymous reviewers are not human evidence; generic automation is not AI review; undated commits cannot prove a later fix; `pr`/`pullRequestNumber` normalized; review summaries use an actionable-content check; commits indexed by PR; fixture/mock paths ranked before the general test rule; documentation totals rounded after summing; unlinked-commit fallback uses the normalized PR link and squash references; delivery cohorts validated before gating; median wording for increase/unchanged; incident timestamps validated; change failure rate over completed deploy runs; MTTR is now the mean; tool-cost window uses the collection window; delivery confidence unavailable when the model is disabled; evidence digest re-verified; run IDs keep milliseconds.
@@ -38,6 +39,7 @@ Working PR #4 (`feat(skills): add ai-roi-audit skill`): fixing the failing revie
 - `.github/scripts/review-pipeline/finalize.ps1`
 - `.github/scripts/review-pipeline/override.ps1`
 - `.github/scripts/review-pipeline/feedback-loop.ps1`
+- `.github/scripts/lib/ReviewPipeline.psm1`
 - `ai-tooling/skills/ai-roi-audit/scripts/audit.mjs`
 - `ai-tooling/skills/ai-roi-audit/scripts/collect.mjs`
 - `ai-tooling/skills/ai-roi-audit/scripts/lib/agents.mjs`
@@ -73,10 +75,10 @@ Working PR #4 (`feat(skills): add ai-roi-audit skill`): fixing the failing revie
 ## Current State
 
 - All 80 ai-roi-audit tests pass.
-- The pipeline module import is fixed and verified by loading the module locally.
-- Changes for the JS skill are committed at `27f79f9` (plus the test newline fix `09736e5`); the six pipeline script edits are in that work.
+- The pipeline module import and the empty-description/stderr fixes are verified locally; the router completes with a fake `gh`.
+- JS skill and first pipeline fixes are committed at `27f79f9` (plus `09736e5` test fix); the `ReviewPipeline.psm1` fix and this handover update are uncommitted working-tree changes.
 - No review threads have been marked resolved yet.
-- Checks have not been re-run since the fix: the branch is up to date with `origin/add-ai-roi-audit`, nothing pending to push.
+- The `route` check still failed on run 48427118534 (pushed commits) because of the empty-description bug; it has not been re-run since that fix.
 
 ## Pending Tasks
 
@@ -87,7 +89,7 @@ Working PR #4 (`feat(skills): add ai-roi-audit skill`): fixing the failing revie
 
 ## Recommended Resumption Point
 
-Run `node --test test` in `ai-tooling/skills/ai-roi-audit/scripts`, then push `add-ai-roi-audit` and watch `gh pr checks 4 --repo LeighdePaor/ai-tooling` for the `route` job. Continue thread triage from `work/reviews/pr4-index.txt`.
+Commit and push the `ReviewPipeline.psm1` fix, then watch `gh pr checks 4 --repo LeighdePaor/ai-tooling` for the `route` job. Continue thread triage from `work/reviews/pr4-index.txt`.
 
 ## Useful Commands
 
@@ -100,7 +102,8 @@ Run `node --test test` in `ai-tooling/skills/ai-roi-audit/scripts`, then push `a
 
 - `node --test test` (ai-roi-audit): PASS, 80/80.
 - `Import-Module .github\scripts\review-pipeline\..\lib\ReviewPipeline.psm1`: PASS (31 exported functions).
-- `gh pr checks 4`: `route` FAIL (before the import fix), CodeRabbit PASS, Greptile PASS, `pipeline` SKIPPED.
+- `gh pr checks 4`: `route` FAIL (before the import fix), CodeRabbit PASS, Greptile PASS, `pipeline` SKIPPED; run 48427118534 showed `route` still FAIL after the import fix, with the empty-argument error.
+- Router replay with a fake `gh` after the second fix: PASS (`ROUTER OK`, state JSON written).
 - Review-thread export via GraphQL: 150 threads, 125 unresolved.
 
 ## Risks / Blockers
@@ -108,6 +111,7 @@ Run `node --test test` in `ai-tooling/skills/ai-roi-audit/scripts`, then push `a
 - The `route` job fix has not yet been proven on CI (needs a push/re-run).
 - Many remaining findings are behavioural changes in estimation heuristics; each needs its own verification to avoid regressing the 80-test suite.
 - `work/tools/actionlint/` is a large vendored binary/docs tree inside the PR; leaving it in keeps generating third-party review noise.
+- Commit 27f79f9 also captured session scratch files under `work/reviews/`; remove them from tracking in a follow-up commit.
 - `checkout_pr_session` could not run (`GitHub authentication is required`), so work continued on the already-checked-out `add-ai-roi-audit` branch via `gh`/`git` CLI.
 
 ## Session Summary
