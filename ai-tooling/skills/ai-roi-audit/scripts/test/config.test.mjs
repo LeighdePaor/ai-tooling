@@ -100,6 +100,7 @@ test('annual costs scale with the evidence window', () => {
   });
   assert.equal(resolveToolCost(config, 12).total, 1200);
   assert.equal(resolveToolCost(config, 24).total, 2400);
+  assert.equal(resolveToolCost(config, 1).total, 100, 'partial years are not rounded away');
 });
 
 test('validation rejects out-of-range calibration and defect boost values', () => {

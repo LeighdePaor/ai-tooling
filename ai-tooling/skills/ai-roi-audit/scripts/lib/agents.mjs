@@ -446,13 +446,14 @@ export function classifyIdentity(identity, { role = 'coding', context = {} } = {
       match.confidence = combineConfidence(match.evidence);
     }
   } else {
-    // A human account that merely contains a vendor word is weak evidence.
-    // Explicit activity markers (commit trailers, PR bodies, reviews) are not
-    // guesses and keep their combined confidence.
-    const nameOnlyTypes = new Set(['login', 'name', 'aiLikeName']);
+    // A human account that merely contains a vendor word - in its name, its
+    // email domain or a PR body that mentions a tool - is weak evidence.
+    // Only explicit assistance markers (commit trailers, reviews, workflow
+    // metadata) are strong enough to keep their combined confidence.
+    const weakEvidenceTypes = new Set(['login', 'name', 'aiLikeName', 'prBodyMarker', 'emailDomain']);
     for (const match of matches) {
-      const nameOnly = match.evidence.every((item) => nameOnlyTypes.has(item.type));
-      if (nameOnly) match.confidence = Math.min(match.confidence, 0.3);
+      const weakOnly = match.evidence.every((item) => weakEvidenceTypes.has(item.type));
+      if (weakOnly) match.confidence = Math.min(match.confidence, 0.3);
     }
   }
 

@@ -101,6 +101,18 @@ test('an explicit AI co-author is not capped away for a human account', () => {
   assert.ok(claude.confidence >= MIN_PR_AGENT_CONFIDENCE);
 });
 
+test('a human PR body that merely mentions a tool stays weak evidence', () => {
+  const result = classifyIdentity(
+    { login: 'octo-dev', name: 'Octo Dev', type: 'User' },
+    { role: 'coding', context: { prBody: 'Add Copilot support to the settings page' } },
+  );
+  assert.ok(result.agents.length > 0);
+  assert.ok(
+    result.agents.every((agent) => agent.confidence <= 0.3),
+    'tool mentions in a human PR body must stay capped',
+  );
+});
+
 test('maintainer role is assigned only after the merge threshold', () => {
   const bundleFor = (mergedPrs) => ({
     pullRequests: Array.from({ length: mergedPrs }, (_, index) => ({

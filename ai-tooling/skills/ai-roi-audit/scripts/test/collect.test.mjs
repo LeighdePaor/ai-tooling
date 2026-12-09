@@ -277,6 +277,61 @@ test('duplicate commits keep the local file list and gain the PR number', async 
   assert.equal(commit.pullRequestNumber, 5);
 });
 
+test('duplicate commits keep the GitHub bot identity and the local files', async () => {
+  const logOutput =
+    '\x1eabc123\x1fOcto Dev\x1focto@example.invalid\x1f2026-01-05T10:00:00Z\x1f\x1fchore: bump\x1f\x1f\n' +
+    'src/a.ts\n';
+  const pullRequests = [
+    {
+      number: 6,
+      title: 'bump',
+      state: 'MERGED',
+      author: { login: 'octo-dev' },
+      commits: [
+        {
+          oid: 'abc123',
+          authors: [{ login: 'demo-copilot[bot]', type: 'Bot' }],
+          committedDate: '2026-01-05T10:00:00Z',
+          messageHeadline: 'chore: bump',
+        },
+      ],
+    },
+  ];
+  const runner = async (command, args) => {
+    if (command === 'git' && args[0] === '--version') return 'git version 2.x';
+    if (command === 'gh' && args[0] === '--version') return 'gh version 2.x';
+    if (command === 'git') {
+      if (args[0] === 'rev-parse') return `${process.cwd()}\n`;
+      if (args[0] === 'log' && args.includes('--max-parents=0')) return '';
+      if (args[0] === 'log') return logOutput;
+      if (args[0] === 'rev-list') return '1';
+      if (args[0] === 'tag' || args[0] === 'branch' || args[0] === 'remote') return '';
+      return '';
+    }
+    if (command === 'gh') {
+      if (args[0] === 'pr' && args[1] === 'list') return JSON.stringify(pullRequests);
+      return '[]';
+    }
+    throw new Error(`unexpected ${command}`);
+  };
+
+  const bundle = await collectEvidence({
+    cwd: process.cwd(),
+    repo: 'example-org/example-repo',
+    runner,
+    includeDiscussions: false,
+    includeActions: false,
+    includeReviewThreads: false,
+  });
+
+  const commit = bundle.commits.find((entry) => entry.sha === 'abc123');
+  assert.ok(commit);
+  assert.equal(commit.author.login, 'demo-copilot[bot]');
+  assert.equal(commit.author.type, 'bot');
+  assert.equal(commit.author.name, 'Octo Dev');
+  assert.deepEqual(commit.files, ['src/a.ts']);
+});
+
 test('local commits are excluded when the checkout is a different repository', async () => {
   const logOutput =
     '\x1eabc123\x1fOcto Dev\x1focto@example.invalid\x1f2026-01-05T10:00:00Z\x1f\x1ffeat: first\x1f\x1f\n' +
