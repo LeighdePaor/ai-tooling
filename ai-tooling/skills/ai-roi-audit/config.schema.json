@@ -1,0 +1,261 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://example.invalid/ai-roi-audit/config.schema.json",
+  "title": "ai-roi-audit configuration",
+  "description": "Configuration for the ai-roi-audit skill. All monetary values use the configured currency; no FX conversion is performed.",
+  "type": "object",
+  "additionalProperties": false,
+  "properties": {
+    "$schema": { "type": "string" },
+    "repository": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "owner": { "type": "string" },
+        "name": { "type": "string" }
+      }
+    },
+    "currency": { "type": "string", "pattern": "^[A-Z]{3}$", "default": "USD" },
+    "since": { "type": ["string", "null"], "format": "date-time" },
+    "adoptionDate": {
+      "type": ["string", "null"],
+      "format": "date-time",
+      "description": "When AI tooling started being used. Inferred from AI-attributed pull requests when null."
+    },
+    "rates": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "junior_hourly_rate": { "type": "number", "exclusiveMinimum": 0 },
+        "mid_hourly_rate": { "type": "number", "exclusiveMinimum": 0 },
+        "senior_hourly_rate": { "type": "number", "exclusiveMinimum": 0 },
+        "principal_hourly_rate": { "type": "number", "exclusiveMinimum": 0 },
+        "contractor_hourly_rate": { "type": "number", "exclusiveMinimum": 0 },
+        "blended_hourly_rate": {
+          "type": ["number", "null"],
+          "exclusiveMinimum": 0,
+          "description": "When set, overrides the role-mix weighted rate."
+        }
+      }
+    },
+    "roleMix": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "junior": { "type": "number", "minimum": 0 },
+        "mid": { "type": "number", "minimum": 0 },
+        "senior": { "type": "number", "minimum": 0 },
+        "principal": { "type": "number", "minimum": 0 },
+        "contractor": { "type": "number", "minimum": 0 }
+      }
+    },
+    "aiToolCosts": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "period": { "enum": ["monthly", "annual"] },
+        "monthsInWindow": { "type": ["number", "null"], "exclusiveMinimum": 0 },
+        "tools": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": ["id", "amount"],
+            "properties": {
+              "id": {
+                "type": "string",
+                "description": "Free-form tool key, e.g. cursor, grok, gemini, copilot, greptile, claude, coderabbit, other."
+              },
+              "label": { "type": "string" },
+              "amount": { "type": "number", "minimum": 0 },
+              "currency": { "type": "string", "pattern": "^[A-Z]{3}$" }
+            }
+          }
+        }
+      }
+    },
+    "effortModel": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "basePrHours": { "type": "number", "minimum": 0 },
+        "hoursPerChangedFile": { "type": "number", "minimum": 0 },
+        "hoursPerModule": { "type": "number", "minimum": 0 },
+        "reviewCycleHours": { "type": "number", "minimum": 0 },
+        "commentHours": { "type": "number", "minimum": 0 },
+        "hoursPerCommit": { "type": "number", "minimum": 0 },
+        "maxCommitsCounted": { "type": "number", "minimum": 0 },
+        "maxPrHours": { "type": "number", "minimum": 0 },
+        "maxFilesCounted": { "type": "number", "minimum": 0 },
+        "maxModulesCounted": { "type": "number", "minimum": 0 },
+        "maxReviewCyclesCounted": { "type": "number", "minimum": 0 },
+        "codingLeverage": { "type": "number", "minimum": 0, "maximum": 1 },
+        "reviewLeverage": { "type": "number", "minimum": 0, "maximum": 1 },
+        "maxAiLeverage": { "type": "number", "minimum": 0, "maximum": 1 },
+        "calibrationFactor": { "type": "number", "minimum": 0, "maximum": 1 }
+      }
+    },
+    "reviewModel": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "effortPerFindingHours": {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "security": { "type": "number", "minimum": 0 },
+            "reliability": { "type": "number", "minimum": 0 },
+            "performance": { "type": "number", "minimum": 0 },
+            "architecture": { "type": "number", "minimum": 0 },
+            "testing": { "type": "number", "minimum": 0 },
+            "documentation": { "type": "number", "minimum": 0 },
+            "maintainability": { "type": "number", "minimum": 0 },
+            "style": { "type": "number", "minimum": 0 }
+          }
+        },
+        "severityMultiplier": {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "critical": { "type": "number", "minimum": 0 },
+            "high": { "type": "number", "minimum": 0 },
+            "medium": { "type": "number", "minimum": 0 },
+            "low": { "type": "number", "minimum": 0 }
+          }
+        },
+        "maxFindingsPerPrPerAgent": { "type": "number", "exclusiveMinimum": 0 },
+        "unresolvedCreditFactor": { "type": "number", "minimum": 0, "maximum": 1 }
+      }
+    },
+    "testingModel": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "hoursPerTestFile": { "type": "number", "minimum": 0 },
+        "hoursPerMockFile": { "type": "number", "minimum": 0 },
+        "hoursPerFixtureFile": { "type": "number", "minimum": 0 },
+        "calibrationFactor": { "type": "number", "minimum": 0, "maximum": 1 }
+      }
+    },
+    "documentationModel": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "hoursPerDocType": {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "readme": { "type": "number", "minimum": 0 },
+            "changelog": { "type": "number", "minimum": 0 },
+            "architecture": { "type": "number", "minimum": 0 },
+            "onboarding": { "type": "number", "minimum": 0 },
+            "api": { "type": "number", "minimum": 0 },
+            "other": { "type": "number", "minimum": 0 }
+          }
+        },
+        "calibrationFactor": { "type": "number", "minimum": 0, "maximum": 1 }
+      }
+    },
+    "defectModel": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "severityValue": {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "critical": { "type": "number", "minimum": 0 },
+            "high": { "type": "number", "minimum": 0 },
+            "medium": { "type": "number", "minimum": 0 },
+            "low": { "type": "number", "minimum": 0 }
+          }
+        },
+        "defectProbability": {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "security": { "type": "number", "minimum": 0, "maximum": 1 },
+            "reliability": { "type": "number", "minimum": 0, "maximum": 1 },
+            "performance": { "type": "number", "minimum": 0, "maximum": 1 },
+            "architecture": { "type": "number", "minimum": 0, "maximum": 1 },
+            "testing": { "type": "number", "minimum": 0, "maximum": 1 },
+            "documentation": { "type": "number", "minimum": 0, "maximum": 1 },
+            "maintainability": { "type": "number", "minimum": 0, "maximum": 1 },
+            "style": { "type": "number", "minimum": 0, "maximum": 1 }
+          }
+        },
+        "linkedDefectBoost": { "type": "number", "minimum": 1 }
+      }
+    },
+    "deliveryModel": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "enabled": { "type": "boolean" },
+        "minSampleSize": { "type": "number", "exclusiveMinimum": 0 },
+        "calibrationFactor": { "type": "number", "minimum": 0, "maximum": 1 },
+        "deploymentValueHours": { "type": "number", "minimum": 0 }
+      }
+    },
+    "confidence": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "weights": {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "dataCompleteness": { "type": "number", "exclusiveMinimum": 0 },
+            "attributionCertainty": { "type": "number", "exclusiveMinimum": 0 },
+            "repositoryMaturity": { "type": "number", "exclusiveMinimum": 0 },
+            "sampleSize": { "type": "number", "exclusiveMinimum": 0 },
+            "historicalCoverage": { "type": "number", "exclusiveMinimum": 0 }
+          }
+        },
+        "caps": {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "noPullRequests": { "type": "number", "minimum": 0, "maximum": 100 },
+            "noReviews": { "type": "number", "minimum": 0, "maximum": 100 },
+            "noFiles": { "type": "number", "minimum": 0, "maximum": 100 },
+            "noAttribution": { "type": "number", "minimum": 0, "maximum": 100 },
+            "gitOnly": { "type": "number", "minimum": 0, "maximum": 100 },
+            "offlineLimited": { "type": "number", "minimum": 0, "maximum": 100 },
+            "smallSample": { "type": "number", "minimum": 0, "maximum": 100 }
+          }
+        }
+      }
+    },
+    "privacy": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "includeHumanIdentities": {
+          "type": "boolean",
+          "default": false,
+          "description": "When false (default), human activity is aggregated into roles and no logins are written to reports."
+        }
+      }
+    },
+    "maintainerMergeThreshold": {
+      "type": "number",
+      "exclusiveMinimum": 0,
+      "default": 3,
+      "description": "Merged pull requests or approvals before a human is labelled a maintainer."
+    },
+    "output": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "reportsDir": {
+          "type": "string",
+          "minLength": 1,
+          "default": ".ai-tooling/reports/ai-roi-audit"
+        },
+        "writeHistory": { "type": "boolean", "default": true },
+        "historyLimit": { "type": "number", "exclusiveMinimum": 0, "default": 100 }
+      }
+    }
+  }
+}

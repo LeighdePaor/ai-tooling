@@ -1,0 +1,1035 @@
+import {
+  attributeRepository,
+  classifyCommit,
+  classifyIdentity,
+  discoverUnknownAgents,
+  identifyHumanRoles,
+  MIN_PR_AGENT_CONFIDENCE,
+} from './agents.mjs';
+import {
+  classifyDocFile,
+  classifyFinding,
+  classifyFindingOutcome,
+  inferAdoptionDate,
+  isFixturePath,
+  isMockPath,
+  isTestPath,
+  medianLeadTimeHours,
+  outcomeCredit,
+  rankReviewSources,
+} from './classify.mjs';
+import { computeConfidence, computeEstimateConfidences } from './confidence.mjs';
+import { resolveBlendedRate, resolveToolCost } from './config.mjs';
+import {
+  asString,
+  canonicalJson,
+  clamp,
+  mean,
+  median,
+  monthsBetween,
+  parseDate,
+  percent,
+  round,
+  SCHEMA_VERSION,
+  sha256Hex,
+  stableSort,
+  sum,
+  toArray,
+  topSegments,
+} from './util.mjs';
+
+export const TOOL_VERSION = '1.0.0';
+
+const BUG_LABEL = /bug|defect|incident|regression|outage|sev[0-9-]/i;
+const DEPLOY_WORKFLOW = /deploy|release|publish|production|prod|\bcd\b/i;
+
+function prReviews(prNumber, reviews) {
+  return reviews.filter((review) => Number(review.pullRequestNumber ?? review.pr) === Number(prNumber));
+}
+
+function prReviewComments(prNumber, reviewComments) {
+  return reviewComments.filter((comment) => Number(comment.pullRequestNumber ?? comment.pr) === Number(prNumber));
+}
+
+function prIssueComments(prNumber, issueComments) {
+  return issueComments.filter((comment) => Number(comment.pullRequestNumber ?? comment.pr) === Number(prNumber));
+}
+
+function filePaths(pr) {
+  return toArray(pr.files).map((file) => asString(file.path ?? file)).filter(Boolean);
+}
+
+export function estimateExpectedManualHours(pr, { reviewCycles = 0, commentCount = 0 } = {}, config) {
+  const effort = config.effortModel;
+  const files = filePaths(pr);
+  const filesChanged = files.length || Number(pr.changedFiles) || 0;
+  const modules = new Set(files.map((file) => topSegments(file, 2))).size;
+
+  const fileComponent = Number(effort.hoursPerChangedFile) * Math.min(filesChanged, Number(effort.maxFilesCounted));
+  const moduleComponent = Number(effort.hoursPerModule) * Math.min(modules, Number(effort.maxModulesCounted));
+  const reviewComponent = Number(effort.reviewCycleHours) * Math.min(reviewCycles, Number(effort.maxReviewCyclesCounted));
+  const commentComponent = Number(effort.commentHours) * Math.min(commentCount, 40);
+
+  const total =
+    Number(effort.basePrHours) + fileComponent + moduleComponent + reviewComponent + commentComponent;
+
+  return {
+    hours: round(clamp(total, 0, Number(effort.maxPrHours)), 2),
+    inputs: {
+      filesChanged,
+      modules,
+      reviewCycles,
+      commentCount,
+    },
+    formula:
+      'basePrHours + hoursPerChangedFile*min(files,cap) + hoursPerModule*min(modules,cap) + reviewCycleHours*min(cycles,cap) + commentHours*min(comments,40), capped at maxPrHours',
+  };
+}
+
+export function codingLeverage({ codingConfidence = 0, reviewConfidence = 0 }, config) {
+  const effort = config.effortModel;
+  const raw =
+    clamp(codingConfidence, 0, 1) * Number(effort.codingLeverage) +
+    clamp(reviewConfidence, 0, 1) * Number(effort.reviewLeverage);
+  const capped = Math.min(Number(effort.maxAiLeverage), raw);
+  return {
+    raw: round(raw, 4),
+    capped: round(capped, 4),
+    credited: round(capped * Number(effort.calibrationFactor), 4),
+    capApplied: raw > Number(effort.maxAiLeverage),
+  };
+}
+
+function severityMultiplier(severity, config) {
+  return Number(config.reviewModel?.severityMultiplier?.[severity]) || 1;
+}
+
+function severityValue(severity, config) {
+  return Number(config.defectModel?.severityValue?.[severity]) || 0;
+}
+
+function defectProbability(category, config) {
+  return Number(config.defectModel?.defectProbability?.[category]) || 0;
+}
+
+function sourceForAuthor(author) {
+  const result = classifyIdentity(
+    { login: author?.login, name: author?.name, type: author?.type },
+    { role: 'review' },
+  );
+  const top = result.agents[0];
+  if (result.kind === 'human' || (result.kind !== 'bot' && (top?.confidence ?? 0) < MIN_PR_AGENT_CONFIDENCE)) {
+    return { sourceId: 'human-reviewers', sourceLabel: 'Human reviewers', sourceKind: 'human', confidence: 0.9 };
+  }
+  if (!top) {
+    return { sourceId: 'unknown-review-source', sourceLabel: 'Unknown review source', sourceKind: 'unknown', confidence: 0.1 };
+  }
+  return {
+    sourceId: top.agentId,
+    sourceLabel: top.label,
+    sourceKind: 'ai',
+    confidence: top.confidence,
+  };
+}
+
+function findThread(comment, threads) {
+  const body = asString(comment.body);
+  const match =
+    toArray(threads).find(
+      (thread) =>
+        Number(thread.pullRequestNumber) === Number(comment.pullRequestNumber) &&
+        (thread.path ?? null) === (comment.path ?? null) &&
+        toArray(thread.comments).some((entry) => asString(entry.body) === body),
+    ) ?? null;
+  if (match) return match;
+  if (comment.isThreadResolved !== undefined) {
+    return { isResolved: comment.isThreadResolved, path: comment.path ?? null, comments: [] };
+  }
+  return null;
+}
+
+function threadReplies(comment, thread) {
+  if (!thread) return [];
+  const comments = toArray(thread.comments);
+  const index = comments.findIndex((entry) => asString(entry.body) === asString(comment.body));
+  return index >= 0 ? comments.slice(index + 1) : [];
+}
+
+function laterPrCommits(comment, commits) {
+  const created = parseDate(comment.createdAt);
+  return toArray(commits)
+    .filter((commit) => Number(commit.pullRequestNumber) === Number(comment.pullRequestNumber))
+    .filter((commit) => {
+      if (!created) return true;
+      const date = parseDate(commit.date);
+      return !date || date >= created;
+    });
+}
+
+export function findLinkedDefects(issues, finding) {
+  const bugIssues = toArray(issues).filter(
+    (issue) =>
+      toArray(issue.labels).some((label) => BUG_LABEL.test(asString(label))) ||
+      BUG_LABEL.test(asString(issue.title)),
+  );
+  const prReference = new RegExp(`#${finding.pullRequestNumber}\\b`);
+  return bugIssues.filter((issue) => {
+    const body = `${asString(issue.title)} ${asString(issue.body)}`;
+    if (prReference.test(body)) return true;
+    if (finding.path && body.includes(finding.path)) return true;
+    return false;
+  });
+}
+
+const FINDING_INDICATOR =
+  /\b(?:bug|issue|error|security|vulnerab|null|race|performance|should|consider|suggest|fix|missing|incorrect|wrong|leak|deprecated|breaking|test|coverage)\b/i;
+
+/**
+ * PR conversation comments are noisy ("approved", "thanks"). Only treat one
+ * as a review finding when it reads like one; inline comments and review
+ * summaries are findings by construction.
+ */
+export function isFindingLike({ channel, body }) {
+  if (channel === 'review-comment' || channel === 'review-summary') return true;
+  const text = asString(body).trim();
+  return text.length >= 40 && FINDING_INDICATOR.test(text);
+}
+
+function buildFindingCandidates(bundle) {
+  const candidates = [];
+  for (const comment of toArray(bundle.reviewComments)) {
+    candidates.push({
+      id: `review-comment:${comment.pullRequestNumber}:${comment.path ?? '-'}:${comment.createdAt ?? '-'}:${candidates.length}`,
+      channel: 'review-comment',
+      pullRequestNumber: Number(comment.pullRequestNumber),
+      author: comment.author,
+      body: asString(comment.body),
+      path: comment.path ?? null,
+      createdAt: comment.createdAt ?? null,
+      isThreadResolved: comment.isThreadResolved,
+    });
+  }
+  for (const comment of toArray(bundle.issueComments)) {
+    candidates.push({
+      id: `pr-comment:${comment.pullRequestNumber}:${comment.createdAt ?? '-'}:${candidates.length}`,
+      channel: 'pr-comment',
+      pullRequestNumber: Number(comment.pullRequestNumber),
+      author: comment.author,
+      body: asString(comment.body),
+      path: null,
+      createdAt: comment.createdAt ?? null,
+    });
+  }
+  for (const review of toArray(bundle.reviews)) {
+    if (asString(review.body).length < 200) continue;
+    candidates.push({
+      id: `review-summary:${review.pullRequestNumber}:${review.submittedAt ?? '-'}:${candidates.length}`,
+      channel: 'review-summary',
+      pullRequestNumber: Number(review.pullRequestNumber),
+      author: review.author,
+      body: asString(review.body),
+      path: null,
+      createdAt: review.submittedAt ?? null,
+    });
+  }
+  return candidates.filter(isFindingLike);
+}
+
+export function computeFindings(bundle, config) {
+  const candidates = buildFindingCandidates(bundle);
+  const threads = toArray(bundle.reviewThreads);
+  const commits = toArray(bundle.commits);
+  const issues = toArray(bundle.issues);
+  const maxPerPrPerAgent = Number(config.reviewModel?.maxFindingsPerPrPerAgent) || 10;
+
+  const enriched = candidates.map((candidate) => {
+    const source = sourceForAuthor(candidate.author);
+    const classification = classifyFinding(candidate.body, { path: candidate.path ?? '' });
+    const thread = candidate.channel === 'review-comment' ? findThread(candidate, threads) : null;
+    const replies = threadReplies(candidate, thread);
+    const outcome = classifyFindingOutcome({
+      comment: candidate,
+      thread,
+      laterCommits: laterPrCommits(candidate, commits),
+      replies,
+    });
+    const credit = outcomeCredit(outcome.outcome, {
+      unresolvedCreditFactor: config.reviewModel?.unresolvedCreditFactor,
+    });
+    const linkedDefects = findLinkedDefects(issues, candidate);
+    const confidence = round(
+      clamp(source.confidence, 0, 1) * clamp(0.4 + outcome.confidence * 0.6, 0, 1),
+      4,
+    );
+
+    const hours =
+      Number(config.reviewModel?.effortPerFindingHours?.[classification.category] ?? 0) *
+      severityMultiplier(classification.severity, config) *
+      credit *
+      confidence;
+
+    const defectValue =
+      severityValue(classification.severity, config) *
+      defectProbability(classification.category, config) *
+      credit *
+      confidence *
+      (linkedDefects.length > 0 ? Number(config.defectModel?.linkedDefectBoost) || 1 : 1);
+
+    return {
+      id: candidate.id,
+      pullRequestNumber: candidate.pullRequestNumber,
+      channel: candidate.channel,
+      path: candidate.path,
+      createdAt: candidate.createdAt,
+      sourceId: source.sourceId,
+      sourceLabel: source.sourceLabel,
+      sourceKind: source.sourceKind,
+      sourceConfidence: source.confidence,
+      category: classification.category,
+      categoryLabel: classification.categoryLabel,
+      severity: classification.severity,
+      outcome: outcome.outcome,
+      outcomeConfidence: outcome.confidence,
+      outcomeEvidence: outcome.evidence,
+      credit: round(credit, 4),
+      confidence,
+      hours: round(hours, 2),
+      defectValue: round(defectValue, 2),
+      linkedDefects: linkedDefects.map((issue) => issue.number),
+    };
+  });
+
+  // Cap per pull request per source so a chatty bot cannot dominate the model.
+  const groups = new Map();
+  for (const finding of enriched) {
+    const key = `${finding.pullRequestNumber}|${finding.sourceId}`;
+    if (!groups.has(key)) groups.set(key, []);
+    groups.get(key).push(finding);
+  }
+  const capped = [];
+  for (const group of groups.values()) {
+    capped.push(
+      ...stableSort(group, (a, b) =>
+        asString(a.createdAt).localeCompare(asString(b.createdAt)) || a.id.localeCompare(b.id),
+      ).slice(0, maxPerPrPerAgent),
+    );
+  }
+
+  return stableSort(capped, (a, b) =>
+    a.pullRequestNumber - b.pullRequestNumber ||
+    asString(a.path).localeCompare(asString(b.path)) ||
+    asString(a.createdAt).localeCompare(asString(b.createdAt)) ||
+    a.sourceId.localeCompare(b.sourceId) ||
+    a.id.localeCompare(b.id),
+  );
+}
+
+function summariseFindings(findings, config) {
+  const ai = findings.filter((finding) => finding.sourceKind === 'ai');
+  const human = findings.filter((finding) => finding.sourceKind === 'human');
+  const countBy = (items, keyFn) => {
+    const counts = {};
+    for (const item of items) {
+      const key = keyFn(item);
+      counts[key] = (counts[key] ?? 0) + 1;
+    }
+    return counts;
+  };
+  const accepted = (items) => items.filter((item) => item.outcome === 'accepted').length;
+  const rejected = (items) => items.filter((item) => item.outcome === 'rejected').length;
+  const unresolved = (items) => items.filter((item) => item.outcome === 'unresolved').length;
+  const unknown = (items) => items.filter((item) => item.outcome === 'unknown').length;
+
+  const aiAccuracyDenominator = accepted(ai) + rejected(ai);
+  const aiAccuracy =
+    aiAccuracyDenominator > 0 ? round((accepted(ai) / aiAccuracyDenominator) * 100, 1) : null;
+
+  return {
+    aiFindings: ai.length,
+    aiAccepted: accepted(ai),
+    aiRejected: rejected(ai),
+    aiUnresolved: unresolved(ai),
+    aiUnknown: unknown(ai),
+    aiHours: round(sum(ai.map((finding) => finding.hours)), 2),
+    aiDefectValue: round(sum(ai.map((finding) => finding.defectValue)), 0),
+    aiLinkedToDefects: ai.filter((finding) => toArray(finding.linkedDefects).length > 0).length,
+    humanFindings: human.length,
+    humanAccepted: accepted(human),
+    humanRejected: rejected(human),
+    humanUnresolved: unresolved(human),
+    humanHours: round(sum(human.map((finding) => finding.hours)), 2),
+    humanDefectValue: round(sum(human.map((finding) => finding.defectValue)), 0),
+    humanLinkedToDefects: human.filter((finding) => toArray(finding.linkedDefects).length > 0).length,
+    humanValidationRate:
+      human.length > 0 ? round((accepted(human) / human.length) * 100, 1) : null,
+    humanOverrideRate: ai.length > 0 ? round((rejected(ai) / ai.length) * 100, 1) : null,
+    aiAccuracyEstimate: aiAccuracy,
+    aiAccuracyConfidence:
+      aiAccuracyDenominator >= 20 ? 'medium' : aiAccuracyDenominator >= 5 ? 'low' : 'very-low',
+    byCategory: countBy(findings, (finding) => finding.category),
+    bySeverity: countBy(findings, (finding) => finding.severity),
+    byOutcome: countBy(findings, (finding) => finding.outcome),
+    byAgent: rankReviewSources(findings),
+  };
+}
+
+function classifyTestFiles(files) {
+  const buckets = { test: [], mock: [], fixture: [] };
+  for (const file of files) {
+    const path = asString(file.path ?? file);
+    if (!path) continue;
+    if (isTestPath(path)) buckets.test.push(path);
+    else if (isMockPath(path)) buckets.mock.push(path);
+    else if (isFixturePath(path)) buckets.fixture.push(path);
+  }
+  return buckets;
+}
+
+function estimateTesting(pullRequests, attributionByNumber, config, blendedRate) {
+  const model = config.testingModel;
+  let hours = 0;
+  const contributions = [];
+  for (const pr of pullRequests) {
+    const attribution = attributionByNumber.get(pr.number);
+    if (!attribution || attribution.codingConfidence <= 0) continue;
+    const buckets = classifyTestFiles(toArray(pr.files));
+    const prHours =
+      buckets.test.length * Number(model.hoursPerTestFile) +
+      buckets.mock.length * Number(model.hoursPerMockFile) +
+      buckets.fixture.length * Number(model.hoursPerFixtureFile);
+    const credited = prHours * attribution.codingConfidence * Number(model.calibrationFactor);
+    if (credited <= 0) continue;
+    hours += credited;
+    contributions.push({
+      pullRequestNumber: pr.number,
+      testFiles: buckets.test.length,
+      mockFiles: buckets.mock.length,
+      fixtureFiles: buckets.fixture.length,
+      confidence: attribution.codingConfidence,
+      hours: round(credited, 2),
+    });
+  }
+  return {
+    hours: round(hours, 2),
+    value: round(hours * blendedRate, 2),
+    contributions,
+  };
+}
+
+function estimateDocumentation(pullRequests, attributionByNumber, config, blendedRate) {
+  const model = config.documentationModel;
+  let hours = 0;
+  const byType = {};
+  const contributions = [];
+  for (const pr of pullRequests) {
+    const attribution = attributionByNumber.get(pr.number);
+    if (!attribution || attribution.codingConfidence <= 0) continue;
+    for (const file of toArray(pr.files)) {
+      const path = asString(file.path ?? file);
+      const docType = classifyDocFile(path);
+      if (!docType) continue;
+      const credited =
+        Number(model.hoursPerDocType?.[docType] ?? 0) *
+        attribution.codingConfidence *
+        Number(model.calibrationFactor);
+      if (credited <= 0) continue;
+      hours += credited;
+      byType[docType] = round((byType[docType] ?? 0) + credited, 2);
+      contributions.push({ pullRequestNumber: pr.number, path, docType, hours: round(credited, 2) });
+    }
+  }
+  return {
+    hours: round(hours, 2),
+    value: round(hours * blendedRate, 2),
+    byType,
+    contributions,
+  };
+}
+
+function estimateEngineering(pullRequests, attributionByNumber, reviews, reviewComments, issueComments, commits, config, blendedRate) {
+  const perPullRequest = [];
+  let hours = 0;
+  for (const pr of pullRequests) {
+    const attribution = attributionByNumber.get(pr.number);
+    if (!attribution) continue;
+    if (attribution.codingConfidence <= 0 && attribution.reviewConfidence <= 0) continue;
+    const cycles = prReviews(pr.number, reviews).length;
+    const commentCount =
+      prReviewComments(pr.number, reviewComments).length + prIssueComments(pr.number, issueComments).length;
+    const expected = estimateExpectedManualHours(pr, { reviewCycles: cycles, commentCount }, config);
+    const leverage = codingLeverage(attribution, config);
+    const saved = expected.hours * leverage.credited;
+    hours += saved;
+    perPullRequest.push({
+      pullRequestNumber: pr.number,
+      expectedManualHours: expected.hours,
+      complexityInputs: expected.inputs,
+      codingConfidence: attribution.codingConfidence,
+      reviewConfidence: attribution.reviewConfidence,
+      leverage: leverage.credited,
+      leverageCapApplied: leverage.capApplied,
+      hoursSaved: round(saved, 2),
+    });
+  }
+
+  // Commits outside a pull request (direct pushes, squash-merged history,
+  // git-only mode) still carry AI attribution. Credit them conservatively.
+  const unlinkedReports = toArray(commits)
+    .filter((commit) => commit.pullRequestNumber === null || commit.pullRequestNumber === undefined)
+    .map((commit) => classifyCommit(commit));
+  const attributed = unlinkedReports.filter((report) => report.agents.length > 0);
+  const counted = Math.min(attributed.length, Number(config.effortModel.maxCommitsCounted));
+  const commitMeanConfidence = attributed.length > 0 ? mean(attributed.map((report) => report.confidence)) : 0;
+  const commitHours =
+    counted *
+    Number(config.effortModel.hoursPerCommit) *
+    commitMeanConfidence *
+    Number(config.effortModel.calibrationFactor);
+  hours += commitHours;
+
+  return {
+    hours: round(hours, 2),
+    value: round(hours * blendedRate, 2),
+    perPullRequest,
+    commitFallback: {
+      unlinkedCommitsAnalyzed: unlinkedReports.length,
+      aiAttributedCommits: attributed.length,
+      countedCommits: counted,
+      meanConfidence: round(commitMeanConfidence, 4),
+      hours: round(commitHours, 2),
+      note: 'Direct or unlinked commits are credited at hoursPerCommit x confidence x calibration, capped by maxCommitsCounted.',
+    },
+  };
+}
+
+function estimateDelivery(bundle, pullRequests, attributionByNumber, adoption, config, blendedRate) {
+  const model = config.deliveryModel;
+  const merged = pullRequests.filter((pr) => pr.mergedAt && pr.createdAt);
+  const adoptionDate = parseDate(adoption.date);
+  const before = adoptionDate ? merged.filter((pr) => parseDate(pr.mergedAt) < adoptionDate) : [];
+  const after = adoptionDate
+    ? merged.filter(
+        (pr) =>
+          parseDate(pr.mergedAt) >= adoptionDate &&
+          (attributionByNumber.get(pr.number)?.codingConfidence ?? 0) +
+            (attributionByNumber.get(pr.number)?.reviewConfidence ?? 0) >
+            0,
+      )
+    : [];
+
+  const medianBefore = medianLeadTimeHours(before);
+  const medianAfter = medianLeadTimeHours(after);
+  const minSample = Number(model.minSampleSize);
+
+  let hours = 0;
+  let reduction = null;
+  let reason;
+  if (!model.enabled) {
+    reason = 'delivery model disabled in configuration';
+  } else if (!adoptionDate) {
+    reason = 'no adoption date could be configured or inferred';
+  } else if (before.length < minSample || after.length < minSample) {
+    reason = `insufficient samples (${before.length} before, ${after.length} after; minimum ${minSample} each)`;
+  } else {
+    reduction = Math.max(0, medianBefore - medianAfter);
+    hours =
+      reduction *
+      after.length *
+      Number(model.calibrationFactor) *
+      clamp(adoption.confidence, 0, 1);
+    reason = `median lead time fell from ${medianBefore}h to ${medianAfter}h across ${after.length} AI-assisted pull requests (calibrated by adoption confidence ${adoption.confidence})`;
+  }
+
+  const dora = computeDora(bundle, adoptionDate, config);
+
+  return {
+    hours: round(hours, 2),
+    value: round(hours * blendedRate, 2),
+    adoptionDate: adoption.date,
+    adoptionBasis: adoption.basis,
+    adoptionConfidence: adoption.confidence,
+    leadTime: {
+      beforeHours: medianBefore,
+      afterHours: medianAfter,
+      reductionHours: reduction === null ? null : round(reduction, 2),
+      beforeSamples: before.length,
+      afterSamples: after.length,
+      reason,
+    },
+    dora,
+  };
+}
+
+function computeDora(bundle, adoptionDate, config) {
+  const runs = toArray(bundle.workflowRuns);
+  const deploys = runs.filter((run) => DEPLOY_WORKFLOW.test(`${run.name} ${run.workflowName}`));
+  const failed = deploys.filter((run) => /failure|timed_out|startup_failure/i.test(asString(run.conclusion)));
+  const dated = deploys.map((run) => parseDate(run.createdAt)).filter(Boolean).sort((a, b) => a - b);
+  const spanDays = dated.length > 1 ? (dated.at(-1) - dated[0]) / 86_400_000 : 0;
+
+  const incidents = toArray(bundle.issues).filter(
+    (issue) =>
+      toArray(issue.labels).some((label) => /incident|outage|sev[0-9-]/i.test(asString(label))) ||
+      /\bincident\b|\boutage\b/i.test(asString(issue.title)),
+  );
+  const recoveryHours = incidents
+    .filter((issue) => issue.createdAt && issue.closedAt)
+    .map((issue) => (parseDate(issue.closedAt) - parseDate(issue.createdAt)) / 3_600_000)
+    .filter((value) => Number.isFinite(value) && value >= 0);
+
+  const deploymentFrequencyPerWeek =
+    spanDays > 0 ? round((deploys.length / spanDays) * 7, 2) : null;
+  const changeFailureRate = deploys.length > 0 ? round((failed.length / deploys.length) * 100, 1) : null;
+  const mttrHours = recoveryHours.length > 0 ? round(median(recoveryHours), 2) : null;
+  const testLikeRuns = runs.filter((run) => /test|ci|build|lint/i.test(`${run.name} ${run.workflowName}`));
+  const failedTestRuns = testLikeRuns.filter((run) => /failure|timed_out|startup_failure/i.test(asString(run.conclusion)));
+
+  const split = (items, dateOf) => {
+    if (!adoptionDate) return { before: null, after: null };
+    const before = items.filter((item) => {
+      const date = parseDate(dateOf(item));
+      return date && date < adoptionDate;
+    });
+    const after = items.filter((item) => {
+      const date = parseDate(dateOf(item));
+      return date && date >= adoptionDate;
+    });
+    return {
+      before: before.length > 0 ? before.length : null,
+      after: after.length > 0 ? after.length : null,
+    };
+  };
+
+  const deploySplit = split(deploys, (run) => run.createdAt);
+  const failureSplit = split(failed, (run) => run.createdAt);
+
+  return {
+    available: deploys.length > 0 || incidents.length > 0,
+    leadTimeForChangesHours: medianLeadTimeHours(bundle.pullRequests),
+    deploymentFrequencyPerWeek,
+    changeFailureRate,
+    meanTimeToRecoveryHours: mttrHours,
+    deployRuns: deploys.length,
+    failedDeployRuns: failed.length,
+    workflowRuns: runs.length,
+    failedWorkflowRuns: runs.filter((run) => /failure|timed_out|startup_failure/i.test(asString(run.conclusion))).length,
+    testLikeRuns: testLikeRuns.length,
+    failedTestRuns: failedTestRuns.length,
+    incidentIssues: incidents.length,
+    beforeAfter: {
+      deployRuns: deploySplit,
+      failedDeployRuns: failureSplit,
+    },
+    notes: [
+      deploys.length === 0 ? 'no deploy-like workflow runs were found' : null,
+      incidents.length === 0 ? 'no incident-labelled issues were found' : null,
+      adoptionDate ? null : 'no adoption date, so before/after comparison is unavailable',
+    ].filter(Boolean),
+  };
+}
+
+function computePullRequestStats(pullRequests, reviews, reviewComments, issueComments) {
+  const prs = toArray(pullRequests);
+  const merged = prs.filter((pr) => pr.mergedAt);
+  const closedUnmerged = prs.filter((pr) => !pr.mergedAt && pr.state === 'CLOSED');
+  const open = prs.filter((pr) => pr.state === 'OPEN');
+  const decided = merged.length + closedUnmerged.length;
+  const cycles = prs.map((pr) => prReviews(pr.number, reviews).length);
+  const discussion = prs.map(
+    (pr) => prReviewComments(pr.number, reviewComments).length + prIssueComments(pr.number, issueComments).length,
+  );
+  return {
+    total: prs.length,
+    merged: merged.length,
+    closedUnmerged: closedUnmerged.length,
+    open: open.length,
+    mergeRate: decided > 0 ? percent(merged.length, decided) : null,
+    rejectionRate: decided > 0 ? percent(closedUnmerged.length, decided) : null,
+    medianReviewCycles: round(median(cycles), 2),
+    medianDiscussionComments: round(median(discussion), 2),
+    medianLeadTimeHours: medianLeadTimeHours(prs),
+  };
+}
+
+function computeIssueStats(issues) {
+  const list = toArray(issues);
+  const label = (issue, pattern) => toArray(issue.labels).some((value) => pattern.test(asString(value)));
+  return {
+    total: list.length,
+    open: list.filter((issue) => issue.state === 'OPEN').length,
+    closed: list.filter((issue) => issue.state === 'CLOSED').length,
+    defectReports: list.filter((issue) => label(issue, BUG_LABEL) || BUG_LABEL.test(asString(issue.title))).length,
+    enhancementRequests: list.filter((issue) => label(issue, /enhancement|feature/i)).length,
+    incidents: list.filter((issue) => label(issue, /incident|outage|sev[0-9-]/i)).length,
+    withLinkedPr: list.filter((issue) => /#\d+/.test(asString(issue.body))).length,
+  };
+}
+
+function windowMonthsFor(bundle) {  const dates = [
+    ...toArray(bundle.pullRequests).flatMap((pr) => [pr.createdAt, pr.mergedAt]),
+    ...toArray(bundle.commits).map((commit) => commit.date),
+    ...toArray(bundle.releases).map((release) => release.createdAt ?? release.publishedAt),
+  ]
+    .map(parseDate)
+    .filter(Boolean)
+    .sort((a, b) => a - b);
+  if (dates.length < 2) return 12;
+  return clamp(monthsBetween(dates[0], dates.at(-1)) ?? 12, 1, 36);
+}
+
+function buildAssumptions(config, blendedRate, toolCost, adoption) {
+  return [
+    `Engineering hours are valued at ${blendedRate} ${config.currency}/hour, derived from the configured role mix.`,
+    `AI leverage per pull request is capped at ${Math.round(Number(config.effortModel.maxAiLeverage) * 100)}% of the expected manual effort and then multiplied by a ${Number(config.effortModel.calibrationFactor)} calibration factor.`,
+    'Only accepted or resolved AI review findings earn full credit; unresolved findings earn the configured fraction and rejected findings earn none.',
+    'Defect probabilities are configured priors by finding category, not observed incident rates.',
+    `Tool cost is ${toolCost.total === null ? 'not configured, so ROI multiple is withheld' : `${toolCost.total} ${toolCost.currency} (${toolCost.basis})`}.`,
+    `Adoption date: ${adoption.date ?? 'unknown'} (${adoption.basis}).`,
+    'Lines of code, commit counts, story points and "percent AI-written" are deliberately excluded from every value calculation.',
+    'Estimates use only evidence in the supplied bundle; missing sources lower confidence instead of being imputed.',
+  ];
+}
+
+function buildLimitations(bundle, config, confidence) {
+  const limitations = [
+    'Does not prove causation: AI-assisted pull requests may differ from baseline work in scope, team, seniority or urgency, and no control group is constructed.',
+    'Does not measure code quality, long-term maintainability, developer experience, learning or retention.',
+    'Agent attribution is heuristic (bot accounts, logins, commit trailers, review text) and can miss agents that leave no trace or misattribute shared accounts.',
+    'Defect values are configured severity priors, not observed incident or remediation costs.',
+    'AI tool costs are configured list prices, not invoices, and no FX conversion is performed.',
+    'Review findings that were never posted, never resolved and never followed by a file change are credited at the unresolved rate only.',
+    'Delivery acceleration is an association between adoption and lead time, not an isolated effect.',
+    'Offline or partial exports can only support estimates for the sections they contain.',
+  ];
+  if (bundle.collection?.mode !== 'online') {
+    limitations.push(`Evidence was collected in "${bundle.collection?.mode}" mode; live GitHub data may differ.`);
+  }
+  if (confidence.capsApplied.length > 0) {
+    limitations.push(
+      `Confidence is capped by missing evidence: ${confidence.capsApplied.map((cap) => cap.reason).join('; ')}.`,
+    );
+  }
+  if (toolCostMissing(config)) {
+    limitations.push('No AI tool costs are configured, so only gross value is reported.');
+  }
+  return limitations;
+}
+
+function toolCostMissing(config) {
+  return toArray(config.aiToolCosts?.tools).length === 0;
+}
+
+export function runAudit({ bundle, config, now = new Date(), runId, configPath = null, configHashValue = null }) {
+  const pullRequests = toArray(bundle.pullRequests);
+  const reviews = toArray(bundle.reviews);
+  const reviewComments = toArray(bundle.reviewComments);
+  const issueComments = toArray(bundle.issueComments);
+  const commits = toArray(bundle.commits);
+
+  const attribution = attributeRepository(bundle);
+  const attributionByNumber = new Map(attribution.pullRequests.map((pr) => [pr.number, pr]));
+
+  const prsWithAi = pullRequests.map((pr) => {
+    const attr = attributionByNumber.get(pr.number);
+    return {
+      ...pr,
+      aiInvolved:
+        attr !== undefined && Math.max(attr.codingConfidence ?? 0, attr.reviewConfidence ?? 0) > 0,
+    };
+  });
+
+  const adoption = config.adoptionDate
+    ? { date: new Date(config.adoptionDate).toISOString(), basis: 'configured adoptionDate', confidence: 1 }
+    : inferAdoptionDate(prsWithAi, { minAiPrs: 3 });
+
+  const humanRoles = identifyHumanRoles(bundle, {
+    maintainerMergeThreshold: Number(config.maintainerMergeThreshold ?? 3),
+  });
+
+  const identityReports = [];
+  for (const pr of pullRequests) {
+    identityReports.push({
+      role: 'coding',
+      ...classifyIdentity(pr.author ?? {}, { role: 'coding', context: { prBody: pr.body } }),
+    });
+  }
+  for (const comment of [...reviews, ...reviewComments, ...issueComments]) {
+    identityReports.push({
+      role: 'review',
+      ...classifyIdentity(comment.author ?? {}, { role: 'review', context: { reviewText: comment.body } }),
+    });
+  }
+  for (const commit of commits) {
+    identityReports.push({
+      role: 'coding',
+      ...classifyIdentity(commit.author ?? {}, {
+        role: 'coding',
+        context: { commitMessage: commit.message ?? commit.subject },
+      }),
+    });
+  }
+  const unknownAgents = discoverUnknownAgents(identityReports);
+
+  const findings = computeFindings(bundle, config);
+  const findingSummary = summariseFindings(findings, config);
+  const pullRequestStats = computePullRequestStats(pullRequests, reviews, reviewComments, issueComments);
+  const issueStats = computeIssueStats(bundle.issues);
+
+  const blendedRate = resolveBlendedRate(config);
+  const windowMonths = windowMonthsFor(bundle);
+  const toolCost = resolveToolCost(config, windowMonths);
+
+  const engineering = estimateEngineering(
+    pullRequests,
+    attributionByNumber,
+    reviews,
+    reviewComments,
+    issueComments,
+    commits,
+    config,
+    blendedRate,
+  );
+  const review = {
+    hours: findingSummary.aiHours,
+    value: round(findingSummary.aiHours * blendedRate, 2),
+    findings: findingSummary.aiFindings,
+    accepted: findingSummary.aiAccepted,
+    rejected: findingSummary.aiRejected,
+  };
+  const testing = estimateTesting(pullRequests, attributionByNumber, config, blendedRate);
+  const documentation = estimateDocumentation(pullRequests, attributionByNumber, config, blendedRate);
+  const delivery = estimateDelivery(bundle, prsWithAi, attributionByNumber, adoption, config, blendedRate);
+  const defectPrevention = {
+    hours: 0,
+    value: findingSummary.aiDefectValue,
+    findings: findingSummary.aiFindings,
+    humanComparisonValue: findingSummary.humanDefectValue,
+    combinedReviewValue: round(findingSummary.aiDefectValue + findingSummary.humanDefectValue, 2),
+  };
+
+  const confidence = computeConfidence(bundle, attribution, config, { adoptionDate: adoption.date, now });
+  const estimateConfidences = computeEstimateConfidences(confidence, {
+    hasReviews: reviews.length > 0 || reviewComments.length > 0,
+    hasFiles: pullRequests.some((pr) => filePaths(pr).length > 0 || Number(pr.changedFiles) > 0),
+    hasDeliverySamples:
+      delivery.leadTime.beforeSamples >= Number(config.deliveryModel.minSampleSize) &&
+      delivery.leadTime.afterSamples >= Number(config.deliveryModel.minSampleSize),
+    deliverySamples: { before: delivery.leadTime.beforeSamples, after: delivery.leadTime.afterSamples },
+  });
+
+  const categories = [
+    { id: 'engineering', label: 'Engineering effort avoided', hours: engineering.hours, value: engineering.value },
+    { id: 'review', label: 'Review effort avoided', hours: review.hours, value: review.value },
+    { id: 'testing', label: 'Testing effort avoided', hours: testing.hours, value: testing.value },
+    { id: 'documentation', label: 'Documentation effort avoided', hours: documentation.hours, value: documentation.value },
+    { id: 'delivery', label: 'Delivery acceleration', hours: delivery.hours, value: delivery.value },
+    { id: 'defectPrevention', label: 'Defect cost avoided', hours: 0, value: defectPrevention.value },
+  ];
+
+  const totalHours = round(sum(categories.map((category) => category.hours)), 2);
+  const totalValue = round(sum(categories.map((category) => category.value)), 2);
+  const cost = toolCost.total;
+  const netBenefit = cost === null ? null : round(totalValue - cost, 2);
+  const roiMultiple = cost && cost > 0 ? round(totalValue / cost, 2) : null;
+  const roiPercentage = cost && cost > 0 ? round(((totalValue - cost) / cost) * 100, 1) : null;
+
+  const assumptions = buildAssumptions(config, blendedRate, toolCost, adoption);
+  const limitations = buildLimitations(bundle, config, confidence);
+
+  return {
+    schemaVersion: SCHEMA_VERSION,
+    toolVersion: TOOL_VERSION,
+    run: {
+      runId,
+      generatedAt: now.toISOString(),
+      evidenceSha256: bundle.evidenceSha256 ?? sha256Hex(canonicalJson(bundle)),
+      configHash: configHashValue,
+      configPath,
+      mode: bundle.collection?.mode ?? 'offline',
+    },
+    repository: {
+      owner: bundle.repository?.owner ?? '',
+      name: bundle.repository?.name ?? '',
+      fullName: bundle.repository?.fullName ?? '',
+      createdAt: bundle.repository?.createdAt ?? null,
+      defaultBranch: bundle.repository?.defaultBranch ?? null,
+      primaryLanguage: bundle.repository?.primaryLanguage ?? null,
+      languages: bundle.repository?.languages ?? {},
+      isPrivate: bundle.repository?.isPrivate ?? null,
+    },
+    collection: {
+      mode: bundle.collection?.mode ?? 'offline',
+      collectedAt: bundle.collection?.collectedAt ?? null,
+      since: bundle.collection?.since ?? null,
+      sources: toArray(bundle.collection?.sources),
+      warnings: toArray(bundle.collection?.warnings),
+      counts: {
+        pullRequests: pullRequests.length,
+        reviews: reviews.length,
+        reviewComments: reviewComments.length,
+        issueComments: issueComments.length,
+        issues: toArray(bundle.issues).length,
+        discussions: toArray(bundle.discussions).length,
+        commits: commits.length,
+        releases: toArray(bundle.releases).length,
+        workflowRuns: toArray(bundle.workflowRuns).length,
+        contributors: toArray(bundle.contributors).length,
+        reviewThreads: toArray(bundle.reviewThreads).length,
+      },
+    },
+    workspace: bundle.workspace ?? null,
+    pullRequestStats,
+    issueStats,
+    attribution: {
+      summary: attribution.summary,
+      agents: attribution.agents,
+      commitAttribution: attribution.commitAttribution,
+      unknownAgents,
+      humanRoles: {
+        summary: humanRoles.summary,
+        ...(config.privacy?.includeHumanIdentities ? { people: humanRoles.people } : {}),
+      },
+      method: [
+        'automation account type or bot-suffixed login',
+        'login and display-name patterns from the agent registry',
+        'commit trailers and message markers (Co-authored-by, Made-with, Generated with)',
+        'pull request body and workflow metadata markers',
+        'review text markers for review agents',
+        'unknown bots and AI-like non-bot identities are reported, not forced into a known vendor',
+      ],
+    },
+    findings: {
+      summary: findingSummary,
+      byAgent: findingSummary.byAgent,
+      items: findings.map((finding) => ({
+        id: finding.id,
+        pullRequestNumber: finding.pullRequestNumber,
+        channel: finding.channel,
+        path: finding.path,
+        sourceId: finding.sourceId,
+        sourceLabel: finding.sourceLabel,
+        sourceKind: finding.sourceKind,
+        category: finding.category,
+        severity: finding.severity,
+        outcome: finding.outcome,
+        outcomeConfidence: finding.outcomeConfidence,
+        credit: finding.credit,
+        confidence: finding.confidence,
+        hours: finding.hours,
+        defectValue: finding.defectValue,
+        linkedDefects: finding.linkedDefects,
+      })),
+    },
+    estimates: {
+      engineering: {
+        ...engineering,
+        confidence: estimateConfidences.engineering,
+        method:
+          'expected manual hours per AI-assisted pull request x credited AI leverage x blended hourly rate',
+      },
+      review: {
+        ...review,
+        confidence: estimateConfidences.review,
+        method: 'AI review findings x effort-per-finding by category and severity x outcome credit x attribution confidence',
+      },
+      testing: {
+        ...testing,
+        confidence: estimateConfidences.testing,
+        method: 'AI-authored test, mock and fixture files x hours-per-file x coding attribution confidence',
+      },
+      documentation: {
+        ...documentation,
+        confidence: estimateConfidences.documentation,
+        method: 'AI-authored documentation files by type x hours-per-type x coding attribution confidence',
+      },
+      delivery: {
+        ...delivery,
+        confidence: estimateConfidences.delivery,
+        method: 'median lead-time reduction after adoption x AI-assisted merged pull requests x calibration x blended rate',
+      },
+      defectPrevention: {
+        ...defectPrevention,
+        confidence: estimateConfidences.defectPrevention,
+        method: 'AI review findings x severity value x category defect probability x outcome credit',
+      },
+    },
+    dora: delivery.dora,
+    costs: {
+      ...toolCost,
+      blendedHourlyRate: blendedRate,
+      windowMonths: round(windowMonths, 2),
+    },
+    roi: {
+      categories,
+      totalHours,
+      totalValue,
+      aiToolCost: cost,
+      netBenefit,
+      roiMultiple,
+      roiPercentage,
+      grossValueOnly: cost === null,
+      confidence: confidence.score,
+      confidenceBand: confidence.bandLabel,
+    },
+    confidence: {
+      overall: confidence,
+      estimates: estimateConfidences,
+    },
+    assumptions,
+    limitations,
+    secondaryMetadata: {
+      note: 'Metadata only. Never used to compute value.',
+      pullRequests: pullRequests.length,
+      commits: commits.length,
+      contributors: toArray(bundle.contributors).length,
+      releases: toArray(bundle.releases).length,
+      linesOfCode: null,
+      storyPoints: null,
+      percentAiWritten: null,
+    },
+    privacy: {
+      humanIdentitiesIncluded: Boolean(config.privacy?.includeHumanIdentities),
+      aggregation: 'Human activity is aggregated into roles by default; no email addresses are collected or reported.',
+    },
+  };
+}
+
+export function historyEntry(result) {
+  return {
+    runId: result.run.runId,
+    generatedAt: result.run.generatedAt,
+    repository: result.repository.fullName,
+    mode: result.run.mode,
+    evidenceSha256: result.run.evidenceSha256,
+    configHash: result.run.configHash,
+    confidence: result.confidence.overall.score,
+    confidenceBand: result.confidence.overall.bandLabel,
+    totalHours: result.roi.totalHours,
+    totalValue: result.roi.totalValue,
+    aiToolCost: result.roi.aiToolCost,
+    roiMultiple: result.roi.roiMultiple,
+    roiPercentage: result.roi.roiPercentage,
+    byCategory: Object.fromEntries(
+      result.roi.categories.map((category) => [category.id, { hours: category.hours, value: category.value }]),
+    ),
+  };
+}
+
+export function appendHistory(history, entry, { limit = 100 } = {}) {
+  const entries = toArray(history?.entries).concat(entry);
+  return {
+    schemaVersion: SCHEMA_VERSION,
+    updatedAt: entry.generatedAt,
+    entries: entries.slice(-Math.max(1, limit)),
+  };
+}
+
+export function mergeHistory(existing, entry, options) {
+  const history = existing ?? { schemaVersion: SCHEMA_VERSION, entries: [] };
+  return appendHistory(history, entry, options);
+}
+
+export function createRunId(now = new Date()) {
+  return `run-${now.toISOString().replace(/[-:]/g, '').replace(/\.\d{3}Z$/, 'Z')}`;
+}
+

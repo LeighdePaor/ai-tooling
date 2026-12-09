@@ -1,0 +1,53 @@
+{
+  "$schema": "../config.schema.json",
+  "repository": { "owner": "example-org", "name": "example-repo" },
+  "currency": "USD",
+  "since": null,
+  "adoptionDate": null,
+  "rates": {
+    "junior_hourly_rate": 45,
+    "mid_hourly_rate": 75,
+    "senior_hourly_rate": 110,
+    "principal_hourly_rate": 160,
+    "contractor_hourly_rate": 130,
+    "blended_hourly_rate": null
+  },
+  "roleMix": { "junior": 0.15, "mid": 0.35, "senior": 0.35, "principal": 0.1, "contractor": 0.05 },
+  "aiToolCosts": {
+    "period": "monthly",
+    "monthsInWindow": 6,
+    "tools": [
+      { "id": "copilot", "label": "GitHub Copilot Business (10 seats)", "amount": 190, "currency": "USD" },
+      { "id": "cursor", "label": "Cursor Business (5 seats)", "amount": 200, "currency": "USD" },
+      { "id": "greptile", "label": "Greptile", "amount": 30, "currency": "USD" },
+      { "id": "gemini", "label": "Gemini Code Assist", "amount": 19, "currency": "USD" }
+    ]
+  },
+  "effortModel": {
+    "basePrHours": 1.5,
+    "hoursPerChangedFile": 0.75,
+    "hoursPerModule": 2,
+    "reviewCycleHours": 0.75,
+    "commentHours": 0.1,
+    "maxPrHours": 80,
+    "codingLeverage": 0.22,
+    "reviewLeverage": 0.1,
+    "maxAiLeverage": 0.35,
+    "calibrationFactor": 0.8
+  },
+  "reviewModel": {
+    "maxFindingsPerPrPerAgent": 10,
+    "unresolvedCreditFactor": 0.25
+  },
+  "defectModel": {
+    "severityValue": { "critical": 8000, "high": 2500, "medium": 500, "low": 100 }
+  },
+  "deliveryModel": { "enabled": true, "minSampleSize": 2, "calibrationFactor": 0.5 },
+  "maintainerMergeThreshold": 3,
+  "privacy": { "includeHumanIdentities": false },
+  "output": {
+    "reportsDir": ".ai-tooling/reports/ai-roi-audit",
+    "writeHistory": true,
+    "historyLimit": 100
+  }
+}
