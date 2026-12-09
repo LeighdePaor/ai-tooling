@@ -5,6 +5,7 @@
 
     "ai-tooling/docs",
     "ai-tooling/docs/reference",
+    "ai-tooling/docs/review",
 
     "ai-tooling/scripts",
 
@@ -20,6 +21,7 @@
     "ai-tooling/work/logs",
     "ai-tooling/work/plans",
     "ai-tooling/work/reviews",
+    "ai-tooling/work/review-history",
 
     ".claude",
     ".claude/agents",
