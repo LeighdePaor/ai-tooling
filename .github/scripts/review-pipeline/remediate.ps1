@@ -4,7 +4,7 @@ param(
     [int]$TimeoutMinutes = 30,
     [ValidateSet('severity', 'approval')][string]$BlockingPolicy = 'severity'
 )
-Import-Module (Join-Path $PSScriptRoot 'lib/ReviewPipeline.psm1') -Force
+Import-Module (Join-Path $PSScriptRoot '..' 'lib' 'ReviewPipeline.psm1') -Force
 
 $pr = [int]$env:PR_NUMBER
 

@@ -2,7 +2,7 @@ param(
     # Optional manual reviewer (workflow_dispatch); empty means branch routing.
     [string]$Reviewer = ''
 )
-Import-Module (Join-Path $PSScriptRoot 'lib/ReviewPipeline.psm1') -Force
+Import-Module (Join-Path $PSScriptRoot '..' 'lib' 'ReviewPipeline.psm1') -Force
 
 $pr = [int]$env:PR_NUMBER
 $base = $env:BASE_REF

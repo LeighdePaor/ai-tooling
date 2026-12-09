@@ -86,6 +86,27 @@ export const FINDING_CATEGORIES = Object.freeze([
 
 const DEFAULT_CATEGORY = { id: 'maintainability', label: 'Maintainability', keywords: [] };
 
+const FINDING_INDICATOR =
+  /\b(?:bug|issue|error|security|vulnerab|null|race|performance|should|consider|suggest|fix|missing|incorrect|wrong|leak|deprecated|breaking|test|coverage)\b/i;
+
+// Review summaries are prose, so length alone says nothing about whether they
+// contain a finding. Look for actionable language instead.
+const ACTIONABLE_INDICATOR =
+  /\b(?:bug|issue|error|security|vulnerab|null|race|performance|should|consider|suggest|fix|missing|incorrect|wrong|leak|deprecated|breaking|test|coverage|restore|revert|remove|drop|authoriz|must|need|fail|break|crash|regression)\b/i;
+
+/**
+ * PR conversation comments are noisy ("approved", "thanks"). Only treat one
+ * as a review finding when it reads like one; inline comments are findings by
+ * construction and review summaries when they contain actionable text.
+ */
+export function isFindingLike({ channel, body }) {
+  const text = asString(body).trim();
+  if (!text) return false;
+  if (channel === 'review-comment') return true;
+  if (channel === 'review-summary') return text.length >= 20 && ACTIONABLE_INDICATOR.test(text);
+  return text.length >= 40 && FINDING_INDICATOR.test(text);
+}
+
 const SEVERITY_KEYWORDS = Object.freeze([
   {
     severity: 'critical',
@@ -110,9 +131,15 @@ const REJECTION_PHRASES = Object.freeze([
   /\bno change needed\b/i, /\balready handled\b/i, /\bout of scope\b/i,
 ]);
 
+// Acknowledgments ("thanks", "good catch") do not confirm a fix; only an
+// affirmative statement that the change was applied does.
 const ACCEPTANCE_PHRASES = Object.freeze([
-  /\bgood catch\b/i, /\bfixed\b/i, /\bthanks\b/i, /\baddressed\b/i,
-  /\bupdated\b/i, /\bdone\b/i, /\bapplied\b/i, /\bresolved\b/i,
+  /\bfixed\b/i, /\baddressed\b/i, /\bupdated\b/i, /\bdone\b/i, /\bapplied\b/i, /\bresolved\b/i,
+]);
+
+const NEGATED_ACCEPTANCE = Object.freeze([
+  /\b(?:not|isn'?t|wasn'?t|never|yet)\s+(?:been\s+)?(?:fixed|addressed|resolved|updated|done|applied)\b/i,
+  /\bno\s+(?:fix|change)\b/i,
 ]);
 
 export function classifyFinding(text, { path = '' } = {}) {
@@ -154,13 +181,15 @@ function threadComments(thread) {
   return toArray(thread?.comments);
 }
 
+function normalizeRepoPath(value) {
+  return asString(value).replace(/\\/g, '/').replace(/^\.\//, '').replace(/^\/+/, '');
+}
+
 function laterCommitTouchedPath(laterCommits, path) {
-  if (!path) return false;
+  const target = normalizeRepoPath(path);
+  if (!target) return false;
   return toArray(laterCommits).some((commit) =>
-    toArray(commit.files).some((file) => {
-      const filePath = asString(file.path ?? file);
-      return filePath === path || (filePath && filePath.endsWith(path)) || (path && path.endsWith(filePath));
-    }),
+    toArray(commit.files).some((file) => normalizeRepoPath(file.path ?? file) === target),
   );
 }
 
@@ -190,11 +219,35 @@ export function classifyFindingOutcome({
         return at && at > findingAt;
       })
     : comments.slice(1);
-  const allReplies = [...laterComments, ...toArray(replies)];
-  const replyText = allReplies.map((reply) => asString(reply.body)).join('\n');
+  const authorLogin = asString(comment?.author?.login).toLowerCase();
+  const allReplies = [...laterComments, ...toArray(replies)]
+    // A reviewer confirming its own finding is not independent evidence.
+    .filter((reply) => {
+      const replyAuthor = asString(reply.author?.login).toLowerCase();
+      return !authorLogin || !replyAuthor || replyAuthor !== authorLogin;
+    })
+    .sort((a, b) => {
+      const left = parseDate(a.createdAt);
+      const right = parseDate(b.createdAt);
+      if (!left || !right) return 0; // stable sort keeps thread order
+      return left - right;
+    });
 
-  const rejectedByText = REJECTION_PHRASES.some((pattern) => pattern.test(replyText));
-  const acceptedByText = ACCEPTANCE_PHRASES.some((pattern) => pattern.test(replyText));
+  // The latest decisive reply wins: a maintainer can reverse an earlier
+  // decision ("won't fix" then "fixed", or the other way round).
+  let latestDecision = null;
+  for (const reply of allReplies) {
+    const text = asString(reply.body);
+    if (REJECTION_PHRASES.some((pattern) => pattern.test(text))) latestDecision = 'rejected';
+    else if (
+      !NEGATED_ACCEPTANCE.some((pattern) => pattern.test(text)) &&
+      ACCEPTANCE_PHRASES.some((pattern) => pattern.test(text))
+    ) {
+      latestDecision = 'accepted';
+    }
+  }
+  const rejectedByText = latestDecision === 'rejected';
+  const acceptedByText = latestDecision === 'accepted';
   const changedLater = laterCommitTouchedPath(laterCommits, path);
 
   if (thread?.isResolved === true) {
@@ -254,7 +307,8 @@ export function outcomeCredit(outcome, { unresolvedCreditFactor = 0.25 } = {}) {
 }
 
 export function isTestPath(path) {
-  const value = asString(path).toLowerCase();
+  const raw = asString(path);
+  const value = raw.toLowerCase();
   if (!value) return false;
   const ext = fileExtension(value);
   return (
@@ -262,7 +316,10 @@ export function isTestPath(path) {
     /\.(?:test|spec|e2e)\.[a-z0-9]+$/.test(value) ||
     /(?:^|\/)test_[^/]+\.py$/.test(value) ||
     /_test\.(?:go|py|rb|exs?)$/.test(value) ||
-    /(?:test|tests|it)\.(?:java|kt|cs|php)$/.test(value) ||
+    /(?:test|tests)\.(?:java|kt|cs|php)$/.test(value) ||
+    // The conventional JUnit suffix is uppercase IT; lowercasing would make
+    // any filename ending in "...it.java" look like a test.
+    /[^/]IT\.(?:java|kt|cs|php)$/.test(raw) ||
     (['feature'].includes(ext) && /\.feature$/.test(value))
   );
 }
@@ -296,7 +353,10 @@ export function classifyDocFile(path) {
   if (/(?:^|\/)(?:contributing|onboarding|getting-started|development|setup)(?:\/|\.|$)/.test(value)) {
     return 'onboarding';
   }
-  if (/(?:^|\/)(?:api|openapi|swagger)(?:\/|\.|$)/.test(value)) return 'api';
+  // API documentation, not API implementation code: either an OpenAPI-style
+  // file name or an api directory that is itself documentation.
+  if (/(?:^|\/)(?:openapi|swagger)(?:\/|\.|$)/.test(value)) return 'api';
+  if (/(?:^|\/)docs?\//.test(value) && /(?:^|\/)api(?:\/|\.|$)/.test(value)) return 'api';
   if (/(?:^|\/)(?:docs?|documentation)\//.test(value) || /\.mdx?$/.test(value)) return 'other';
   return null;
 }
@@ -329,9 +389,12 @@ export function inferAdoptionDate(pullRequests, { minAiPrs = 3 } = {}) {
 
 export function medianLeadTimeHours(pullRequests) {
   const values = toArray(pullRequests)
-    .filter((pr) => pr.createdAt && pr.mergedAt)
-    .map((pr) => (parseDate(pr.mergedAt).getTime() - parseDate(pr.createdAt).getTime()) / 3_600_000)
-    .filter((value) => Number.isFinite(value) && value >= 0);
+    .map((pr) => {
+      const created = parseDate(pr.createdAt);
+      const merged = parseDate(pr.mergedAt);
+      return created && merged ? (merged.getTime() - created.getTime()) / 3_600_000 : null;
+    })
+    .filter((value) => value !== null && Number.isFinite(value) && value >= 0);
   return round(median(values), 2);
 }
 
