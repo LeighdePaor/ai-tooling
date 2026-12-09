@@ -1,0 +1,47 @@
+name: Review override audit
+
+# Records an override:review label applied by a maintainer. The override is
+# only honoured by the pipeline after this workflow posts its approval marker.
+
+on:
+  pull_request:
+    types: [labeled]
+
+permissions:
+  contents: write
+  pull-requests: write
+  issues: write
+
+jobs:
+  record:
+    if: ${{ github.event.label.name == 'override:review' }}
+    runs-on: ubuntu-latest
+    env:
+      PR_NUMBER: ${{ github.event.pull_request.number }}
+      GH_TOKEN: ${{ github.token }}
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - name: Validate and record override
+        id: record
+        shell: pwsh
+        run: >
+          ./.github/scripts/review-pipeline/override.ps1
+          -Actor '${{ github.event.sender.login }}'
+
+      - name: Resolve AI findings and approve
+        if: ${{ steps.record.outputs.authorized == 'true' }}
+        uses: ./.github/actions/approve-ai-findings
+        with:
+          pr-number: ${{ github.event.pull_request.number }}
+          token: ${{ github.token }}
+
+      - name: Preserve audit log
+        if: ${{ always() }}
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: override-audit-${{ github.event.pull_request.number }}-${{ github.run_id }}
+          path: ai-tooling/work/logs/override-audit-*.log
+          if-no-files-found: ignore
+          retention-days: 90

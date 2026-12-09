@@ -1,0 +1,99 @@
+name: Reviewer stage (reusable)
+
+# One AI reviewer: request the review, wait for it, evaluate blocking
+# findings, and run the remediation loop until the reviewer passes or the
+# attempt limit is exhausted.
+
+on:
+  workflow_call:
+    inputs:
+      pr_number:
+        required: true
+        type: number
+      reviewer:
+        required: true
+        type: string
+      blocking_policy:
+        description: severity (critical/high block) or approval (review must be APPROVED)
+        required: false
+        type: string
+        default: severity
+      timeout_minutes:
+        required: false
+        type: number
+        default: 30
+      max_attempts:
+        required: false
+        type: number
+        default: 3
+    secrets:
+      AGENT_COMMAND:
+        required: false
+      AGENT_GH_TOKEN:
+        required: false
+    outputs:
+      blocking:
+        description: Whether blocking findings remain after remediation
+        value: ${{ jobs.remediate.outputs.blocking }}
+      exhausted:
+        description: Whether the remediation attempt limit was exhausted
+        value: ${{ jobs.remediate.outputs.exhausted }}
+
+permissions:
+  contents: write
+  pull-requests: write
+  issues: write
+
+env:
+  PR_NUMBER: ${{ inputs.pr_number }}
+  GH_TOKEN: ${{ github.token }}
+  COPILOT_REVIEWER_LOGIN: ${{ vars.COPILOT_REVIEWER_LOGIN }}
+
+jobs:
+  request:
+    runs-on: ubuntu-latest
+    outputs:
+      blocking: ${{ steps.review.outputs.blocking }}
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - name: Request review and evaluate findings
+        id: review
+        shell: pwsh
+        run: >
+          ./.github/scripts/review-pipeline/request.ps1
+          -Reviewer '${{ inputs.reviewer }}'
+          -TimeoutMinutes ${{ inputs.timeout_minutes }}
+          -BlockingPolicy '${{ inputs.blocking_policy }}'
+
+  remediate:
+    needs: request
+    if: ${{ needs.request.outputs.blocking == 'true' }}
+    runs-on: ubuntu-latest
+    outputs:
+      blocking: ${{ steps.fix.outputs.blocking }}
+      exhausted: ${{ steps.fix.outputs.exhausted }}
+    env:
+      AGENT_COMMAND: ${{ secrets.AGENT_COMMAND }}
+      AGENT_GH_TOKEN: ${{ secrets.AGENT_GH_TOKEN }}
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+
+      - name: Check out pull request branch
+        shell: pwsh
+        run: |
+          gh pr checkout $env:PR_NUMBER
+
+      - name: Remediate blocking findings
+        id: fix
+        shell: pwsh
+        run: >
+          ./.github/scripts/review-pipeline/remediate.ps1
+          -Reviewer '${{ inputs.reviewer }}'
+          -MaxAttempts ${{ inputs.max_attempts }}
+          -TimeoutMinutes ${{ inputs.timeout_minutes }}
+          -BlockingPolicy '${{ inputs.blocking_policy }}'

@@ -1,0 +1,71 @@
+name: PR review router
+
+# Entry point of the AI review pipeline.
+#
+# Non-production branches (anything except the production branches):
+#   Greptile -> remediation -> CodeRabbit -> remediation -> feedback loop
+# Production branches (default: "prod", override with the
+# PRODUCTION_BRANCHES repository variable):
+#   Gemini -> remediation -> Copilot -> remediation -> feedback loop
+#
+# One pipeline per pull request: a new push cancels the previous run so a
+# stale review never advances a newer commit.
+
+on:
+  pull_request:
+    types: [opened, synchronize, reopened, ready_for_review]
+  workflow_dispatch:
+    inputs:
+      pr_number:
+        description: Pull request number
+        required: true
+        type: number
+      reviewer:
+        description: Optional single reviewer to run (greptile, coderabbit, gemini, copilot)
+        required: false
+        type: string
+        default: ''
+
+concurrency:
+  group: ai-review-router-${{ github.event.pull_request.number || inputs.pr_number }}
+  cancel-in-progress: true
+
+permissions:
+  contents: write
+  pull-requests: write
+  issues: write
+
+jobs:
+  route:
+    runs-on: ubuntu-latest
+    outputs:
+      route: ${{ steps.route.outputs.route }}
+      reviewers: ${{ steps.route.outputs.reviewers }}
+      base: ${{ steps.route.outputs.base }}
+      head: ${{ steps.route.outputs.head }}
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - name: Resolve branch route
+        id: route
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ github.token }}
+          PR_NUMBER: ${{ github.event.pull_request.number || inputs.pr_number }}
+          BASE_REF: ${{ github.event.pull_request.base.ref }}
+          PRODUCTION_BRANCHES: ${{ vars.PRODUCTION_BRANCHES || 'prod' }}
+        run: >
+          ./.github/scripts/review-pipeline/router.ps1
+          -Reviewer '${{ inputs.reviewer }}'
+
+  pipeline:
+    needs: route
+    uses: ./.github/workflows/review-pipeline.yml
+    with:
+      pr_number: ${{ github.event.pull_request.number || inputs.pr_number }}
+      base_ref: ${{ needs.route.outputs.base }}
+      head_ref: ${{ needs.route.outputs.head }}
+      route: ${{ needs.route.outputs.route }}
+      reviewers: ${{ needs.route.outputs.reviewers }}
+    secrets: inherit
