@@ -1,0 +1,14 @@
+reviews:
+  profile: assertive
+
+instructions: |
+  Focus on:
+  - Bugs
+  - Security vulnerabilities
+  - Performance issues
+  - Maintainability
+  - Missing tests
+
+  Ignore:
+  - Minor style issues already enforced by linters
+  - Subjective formatting choices
