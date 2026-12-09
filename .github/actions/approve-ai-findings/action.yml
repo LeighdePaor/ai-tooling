@@ -57,9 +57,10 @@ runs:
         }
 
         $targets = @($threads | Where-Object {
-            -not $_.isResolved -and
-            $_.comments.nodes.Count -gt 0 -and
-            @($patterns | Where-Object { $_.comments.nodes[0].author.login -match $_ }).Count -gt 0
+            $thread = $_
+            -not $thread.isResolved -and
+            $thread.comments.nodes.Count -gt 0 -and
+            @($patterns | Where-Object { $thread.comments.nodes[0].author.login -match $_ }).Count -gt 0
           })
 
         foreach ($thread in $targets) {

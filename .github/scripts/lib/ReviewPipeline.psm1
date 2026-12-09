@@ -190,7 +190,9 @@ function Get-ReviewThreads {
 function Find-ReviewerReview {
     param([int]$Pr, [string]$Reviewer, [string]$HeadSha)
     $pattern = Get-ReviewerPattern $Reviewer
-    $reviews = @(Get-Reviews -Pr $Pr | Where-Object { $_.user.login -match $pattern })
+    $reviews = @(Get-Reviews -Pr $Pr | Where-Object {
+            $_.user -and $_.user.login -match $pattern
+        })
     $onHead = @($reviews | Where-Object { $_.commit_id -eq $HeadSha })
     if ($onHead.Count -gt 0) { return $onHead[-1] }
     return $null
@@ -201,9 +203,11 @@ function Get-ReviewerThreads {
     $pattern = Get-ReviewerPattern $Reviewer
     $threads = Get-ReviewThreads -Pr $Pr
     return @($threads | Where-Object {
+            $first = $_.comments.nodes[0]
             -not $_.isResolved -and
-            $_.comments.nodes.Count -gt 0 -and
-            $_.comments.nodes[0].author.login -match $pattern
+            $first -and
+            $first.author -and
+            $first.author.login -match $pattern
         })
 }
 
@@ -440,9 +444,13 @@ function Invoke-AiAgent {
 }
 
 function Invoke-AgentCommit {
-    param([string]$Branch, [string]$Message)
+    param([string]$Branch, [string]$Message, [string[]]$ProtectedPaths = @())
     & git config user.name 'github-actions[bot]'
     & git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
+    foreach ($path in $ProtectedPaths) {
+        & git checkout -- $path 2>$null
+        & git clean -fd -- $path 2>$null
+    }
     & git add -A
     $status = (@(& git status --porcelain) -join "`n")
     if (-not $status.Trim()) { return $false }
@@ -530,7 +538,8 @@ $($findingBlocks -join "`n`n")
         ''
         'Co-authored-by: Copilot <223556219+Copilot@users.noreply.github.com>'
     ) -join "`n"
-    $pushed = Invoke-AgentCommit -Branch $info.headRefName -Message $message
+    $pushed = Invoke-AgentCommit -Branch $info.headRefName -Message $message `
+        -ProtectedPaths @('.github/workflows', '.github/scripts', 'ai-tooling/work/handover')
     if (-not $pushed) {
         Invoke-Gh -AllowFailure -Quiet -Arguments @(
             'pr', 'comment', "$Pr", '--body',
@@ -556,8 +565,6 @@ function Invoke-FeedbackLoop {
     $threads = Get-ReviewThreads -Pr $Pr
     $reviews = Get-Reviews -Pr $Pr
     $comments = Get-ReviewComments -Pr $Pr
-    $resolved = @($threads | Where-Object { $_.isResolved })
-    $unresolved = @($threads | Where-Object { -not $_.isResolved })
 
     $diffPath = Join-Path $directory "feedback-loop-diff-pr$Pr.txt"
     (& gh pr diff $Pr) | Out-File -FilePath $diffPath -Encoding utf8
@@ -661,19 +668,26 @@ Rules:
 
     if ($CommitResults -and $result.ExitCode -eq 0) {
         & git add -N ai-tooling/docs/review 2>$null
-        $patchPath = Join-Path $env:RUNNER_TEMP 'review-lessons.patch'
-        (& git diff -- ai-tooling/docs/review) | Out-File -FilePath $patchPath -Encoding utf8
-        if ((Get-Item -LiteralPath $patchPath).Length -gt 0) {
+        $patch = (@(& git diff -- ai-tooling/docs/review) -join "`n")
+        if (-not [string]::IsNullOrWhiteSpace($patch)) {
+            $patchPath = Join-Path $env:RUNNER_TEMP 'review-lessons.patch'
+            $patch | Out-File -FilePath $patchPath -Encoding utf8
             $target = "review-feedback/pr$Pr-$($env:GITHUB_RUN_ID)"
-            & git checkout -B $target "origin/$($info.baseRefName)" | Out-Host
+            & git checkout -f -B $target "origin/$($info.baseRefName)" | Out-Host
             & git apply --whitespace=nowarn $patchPath
             if ($LASTEXITCODE -eq 0) {
                 & git add ai-tooling/docs/review
                 & git commit -m "docs(review): harvest lessons from PR #$Pr`n`nCo-authored-by: Copilot <223556219+Copilot@users.noreply.github.com>" | Out-Host
                 & git push origin $target | Out-Host
-                & gh pr create --base $info.baseRefName --head $target `
-                    --title "docs(review): lessons from PR #$Pr" `
-                    --body "Harvested by the review-feedback-loop skill from PR #$Pr. Review before merging." | Out-Host
+                $existing = (@(& gh pr list --head $target --json number --jq '.[0].number') -join '').Trim()
+                if ($existing) {
+                    Write-Host "Documentation PR #$existing already exists for $target."
+                }
+                else {
+                    & gh pr create --base $info.baseRefName --head $target `
+                        --title "docs(review): lessons from PR #$Pr" `
+                        --body "Harvested by the review-feedback-loop skill from PR #$Pr. Review before merging." | Out-Host
+                }
             }
             else {
                 Write-Warning 'Could not apply the lessons patch to the base branch; changes were kept as artifacts only.'
