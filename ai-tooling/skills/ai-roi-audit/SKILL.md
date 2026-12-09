@@ -74,7 +74,7 @@ node ai-tooling/skills/ai-roi-audit/scripts/audit.mjs --online --repo owner/name
 Run the skill's own tests with:
 
 ```bash
-node --test ai-tooling/skills/ai-roi-audit/scripts/test/
+node --test ai-tooling/skills/ai-roi-audit/scripts/test/*.test.mjs
 ```
 
 # workflow
@@ -104,7 +104,7 @@ without one, default rates and no tool costs apply. Key knobs:
 | Section | Controls |
 | --- | --- |
 | `rates`, `roleMix` | Blended hourly rate; set `rates.blended_hourly_rate` to override. |
-| `aiToolCosts` | Monthly or annual list prices per tool; no FX conversion. |
+| `aiToolCosts` | Monthly or annual list prices per tool; annual prices scale with the evidence window; no FX conversion. |
 | `effortModel` | Expected manual hours and the AI leverage cap. |
 | `reviewModel` | Hours and credit per review finding. |
 | `testingModel`, `documentationModel` | Hours per AI-authored file type. |

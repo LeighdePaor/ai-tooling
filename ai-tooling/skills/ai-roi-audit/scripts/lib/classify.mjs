@@ -181,7 +181,16 @@ export function classifyFindingOutcome({
 } = {}) {
   const path = asString(thread?.path ?? comment?.path);
   const comments = threadComments(thread);
-  const allReplies = [...comments, ...toArray(replies)];
+  // The first comment is the finding itself; only later comments can
+  // acknowledge or reject it. Without timestamps, assume thread order.
+  const findingAt = parseDate(comment?.createdAt);
+  const laterComments = findingAt
+    ? comments.filter((entry) => {
+        const at = parseDate(entry.createdAt);
+        return at && at > findingAt;
+      })
+    : comments.slice(1);
+  const allReplies = [...laterComments, ...toArray(replies)];
   const replyText = allReplies.map((reply) => asString(reply.body)).join('\n');
 
   const rejectedByText = REJECTION_PHRASES.some((pattern) => pattern.test(replyText));
@@ -205,6 +214,12 @@ export function classifyFindingOutcome({
     };
   }
 
+  // An explicit rejection outranks a later commit that merely touched the
+  // same file, otherwise unrelated changes would credit a rejected finding.
+  if (rejectedByText) {
+    return { outcome: 'rejected', confidence: 0.6, evidence: ['a reply rejected the finding'] };
+  }
+
   if (changedLater) {
     return {
       outcome: 'accepted',
@@ -213,12 +228,8 @@ export function classifyFindingOutcome({
     };
   }
 
-  if (acceptedByText && !rejectedByText) {
+  if (acceptedByText) {
     return { outcome: 'accepted', confidence: 0.55, evidence: ['a reply acknowledged the finding'] };
-  }
-
-  if (rejectedByText) {
-    return { outcome: 'rejected', confidence: 0.6, evidence: ['a reply rejected the finding'] };
   }
 
   if (thread && thread.isResolved === false) {

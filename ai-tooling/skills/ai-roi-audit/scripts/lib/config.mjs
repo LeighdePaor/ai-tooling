@@ -276,8 +276,17 @@ export function validateConfig(config) {
   for (const key of ['hoursPerTestFile', 'hoursPerMockFile', 'hoursPerFixtureFile']) {
     if (!isNonNegativeNumber(config.testingModel?.[key])) errors.push(`testingModel.${key} must be a non-negative number`);
   }
+  if (!isNonNegativeNumber(config.testingModel?.calibrationFactor) || config.testingModel.calibrationFactor > 1) {
+    errors.push('testingModel.calibrationFactor must be between 0 and 1');
+  }
   for (const [docType, hours] of Object.entries(config.documentationModel?.hoursPerDocType ?? {})) {
     if (!isNonNegativeNumber(hours)) errors.push(`documentationModel.hoursPerDocType.${docType} must be a non-negative number`);
+  }
+  if (!isNonNegativeNumber(config.documentationModel?.calibrationFactor) || config.documentationModel.calibrationFactor > 1) {
+    errors.push('documentationModel.calibrationFactor must be between 0 and 1');
+  }
+  if (!isNonNegativeNumber(config.defectModel?.linkedDefectBoost) || config.defectModel.linkedDefectBoost < 1) {
+    errors.push('defectModel.linkedDefectBoost must be at least 1');
   }
 
   const delivery = config.deliveryModel ?? {};
@@ -399,7 +408,9 @@ export function resolveToolCost(config, windowMonths = null) {
   }
 
   const months = clamp(costs.monthsInWindow ?? windowMonths ?? 12, 1, 36);
-  const multiplier = costs.period === 'annual' ? 1 : months;
+  // Annual list prices are per year, so a multi-year evidence window needs
+  // more than one year of subscription cost.
+  const multiplier = round(costs.period === 'annual' ? months / 12 : months, 2);
 
   const breakdown = tools.map((tool) => ({
     id: tool.id,

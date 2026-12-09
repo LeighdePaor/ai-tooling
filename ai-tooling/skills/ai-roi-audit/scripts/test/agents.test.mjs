@@ -9,6 +9,7 @@ import {
   discoverUnknownAgents,
   identifyHumanRoles,
   MAX_ATTRIBUTION_CONFIDENCE,
+  MIN_PR_AGENT_CONFIDENCE,
 } from '../lib/agents.mjs';
 
 test('combineConfidence is a bounded probabilistic OR', () => {
@@ -83,6 +84,33 @@ test('commit trailers attribute coding agents', () => {
     message: 'aider: tidy imports',
   });
   assert.ok(aider.agents.some((agent) => agent.agentId === 'aider'));
+});
+
+test('an explicit AI co-author is not capped away for a human account', () => {
+  const result = classifyIdentity(
+    { login: 'octo-dev', name: 'Octo Dev', type: 'User' },
+    {
+      role: 'coding',
+      context: {
+        commitMessage: 'fix parser\n\nGenerated with [Claude Code]\n\nCo-authored-by: Claude',
+      },
+    },
+  );
+  const claude = result.agents.find((agent) => agent.agentId === 'claude-code');
+  assert.ok(claude, 'expected claude-code attribution');
+  assert.ok(claude.confidence >= MIN_PR_AGENT_CONFIDENCE);
+});
+
+test('maintainer role is assigned only after the merge threshold', () => {
+  const bundleFor = (mergedPrs) => ({
+    pullRequests: Array.from({ length: mergedPrs }, (_, index) => ({
+      number: index + 1,
+      mergedAt: '2026-01-01T00:00:00Z',
+      author: { login: 'solo-dev' },
+    })),
+  });
+  assert.equal(identifyHumanRoles(bundleFor(1)).summary.maintainers, 0);
+  assert.equal(identifyHumanRoles(bundleFor(3)).summary.maintainers, 1);
 });
 
 test('emails are used for matching but never returned', () => {

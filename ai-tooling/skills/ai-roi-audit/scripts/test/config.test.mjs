@@ -94,11 +94,28 @@ test('tool cost multiplies monthly prices by the window', () => {
   assert.equal(cost.breakdown.length, 2);
 });
 
-test('annual costs are not multiplied by months', () => {
+test('annual costs scale with the evidence window', () => {
   const config = deepMerge(DEFAULT_CONFIG, {
     aiToolCosts: { period: 'annual', tools: [{ id: 'x', amount: 1200 }] },
   });
   assert.equal(resolveToolCost(config, 12).total, 1200);
+  assert.equal(resolveToolCost(config, 24).total, 2400);
+});
+
+test('validation rejects out-of-range calibration and defect boost values', () => {
+  const badCalibration = validateConfig(
+    deepMerge(DEFAULT_CONFIG, { testingModel: { calibrationFactor: 100 } }),
+  );
+  assert.equal(badCalibration.valid, false);
+  assert.ok(badCalibration.errors.some((error) => error.includes('testingModel.calibrationFactor')));
+
+  const badDocs = validateConfig(
+    deepMerge(DEFAULT_CONFIG, { documentationModel: { calibrationFactor: -1 } }),
+  );
+  assert.ok(badDocs.errors.some((error) => error.includes('documentationModel.calibrationFactor')));
+
+  const badBoost = validateConfig(deepMerge(DEFAULT_CONFIG, { defectModel: { linkedDefectBoost: 0.5 } }));
+  assert.ok(badBoost.errors.some((error) => error.includes('defectModel.linkedDefectBoost')));
 });
 
 test('missing tool costs produce null, not zero', () => {

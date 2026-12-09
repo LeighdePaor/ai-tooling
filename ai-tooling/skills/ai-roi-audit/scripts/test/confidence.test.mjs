@@ -88,6 +88,22 @@ test('per-estimate confidence drops when review and file data are missing', () =
   assert.ok(estimates.review.reasons.length > 0);
 });
 
+test('changedFiles without file entries still caps file-dependent confidence', () => {
+  const lean = {
+    ...bundle,
+    pullRequests: bundle.pullRequests.map((pr) => ({ ...pr, files: [], changedFiles: 12 })),
+  };
+  const attribution = attributeRepository(lean);
+  const confidence = computeConfidence(lean, attribution, config, {
+    now: new Date('2026-06-30T12:00:00Z'),
+  });
+  assert.ok(confidence.capsApplied.some((cap) => /changed-file/.test(cap.reason)));
+
+  const estimates = computeEstimateConfidences(confidence, { hasFiles: false });
+  assert.ok(estimates.testing.score <= 15);
+  assert.ok(estimates.documentation.score <= 15);
+});
+
 test('weights are normalised rather than trusted verbatim', () => {
   const attribution = attributeRepository(bundle);
   const skewed = deepMerge(config, {
