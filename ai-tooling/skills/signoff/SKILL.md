@@ -77,7 +77,7 @@ Write each fact so that someone with no session context can act on it: what is t
 
 ## 4. Safety & portability
 
-`ai-tooling/work/handover/` is **committed and pushed** (it is the one part of `ai-tooling/work/` that is not gitignored), so everything written there is shared with every developer who can read the repository and stays in Git history.
+`ai-tooling/work/handover/` is **committed and pushed** (it is one of the two parts of `ai-tooling/work/` that are not gitignored; the other is the backlog ledger `ai-tooling/work/plans/backlog.md`), so everything written there is shared with every developer who can read the repository and stays in Git history.
 
 - Never write secrets, tokens, API keys, passwords, connection strings, or private credentials into `project-context.md` or `handover.md`.
 - Never write personal data (names, email addresses, customer or patient data) or anything that must not live in Git history. Identify the agent by tool/model, not by person.

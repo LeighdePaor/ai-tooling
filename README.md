@@ -68,6 +68,7 @@ repo/
 │   │
 │   ├── skills/
 │   │   ├── README.md           # skill index + the <stack>-verify contract
+│   │   ├── backlog/
 │   │   ├── cve-remediation/
 │   │   ├── gradle-verify/
 │   │   ├── grill-me/
@@ -79,10 +80,10 @@ repo/
 │   │   └── terraform-dr/
 │   │
 │   ├── templates/
-│   └── work/                   # gitignored, except handover/
+│   └── work/                   # gitignored, except handover/ and plans/backlog.md
 │       ├── handover/           # committed (signin/signoff): project-context.md,
 │       │                       #   branches/<branch>/handover.md + archive/
-│       ├── plans/              # agreed change plans
+│       ├── plans/              # agreed change plans; backlog.md is committed (backlog skill)
 │       ├── reviews/            # review + traceability output
 │       └── logs/               # ERRORS.md, agents-build-log-YYYY-MM-DD.md
 │

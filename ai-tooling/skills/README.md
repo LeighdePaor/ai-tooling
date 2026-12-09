@@ -7,6 +7,9 @@ are read on demand, not pulled into every session.
 
 ## Available
 
+- **[`backlog`](backlog/SKILL.md)** — maintains the committed backlog ledger at
+  `ai-tooling/work/plans/backlog.md`: add, list, update, prioritise, promote and close items with
+  stable `BL-###` IDs, without losing history.
 - **[`pr-summary`](pr-summary/SKILL.md)** — writes a PR summary for the current branch in this repo's dash-bullet house
   style, with a request/response sample for endpoint changes.
 - **[`grill-me`](grill-me/SKILL.md)** — interviews the user with clarifying questions until reaching a common
