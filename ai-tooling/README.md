@@ -66,7 +66,7 @@ documents to be opened on demand — is what makes the guarantee affordable.
 | [`docs/`](docs/README.md) | `reference/` for stable technical knowledge, `operations/` for runbooks. |
 | [`templates/`](templates/) | Reusable output shapes — plan, PR summary, deploy rollback. |
 | `scripts/` | Setup, validation and update automation. PowerShell 7+ (`pwsh`). |
-| `work/` | Per-run working artifacts. Gitignored — never a permanent documentation store. |
+| `work/` | Per-run working artifacts. Gitignored, except `work/handover/` and the backlog ledger `work/plans/backlog.md` — never a permanent documentation store. |
 | [`skill-style-guide.md`](skill-style-guide.md) | Normative rules for authoring a skill. |
 
 Anything in `work/` that turns out to be worth keeping should be moved into `docs/`, `skills/`, or

@@ -933,11 +933,13 @@ foreach ($file in $managedFiles) {
 }
 
 # ---------------------------------------------------------------------------
-# Session handovers are committed
+# Committed work/ paths
 #
-# ai-tooling/work/ is gitignored scratch, except work/handover/, which the
-# signoff skill writes so the next developer or session can resume via signin.
-# Warn (not fail) if this repository's ignore rules would swallow it.
+# ai-tooling/work/ is gitignored scratch, except work/handover/ (written by
+# signoff so the next developer or session can resume via signin) and the
+# shared backlog ledger work/plans/backlog.md (maintained by the backlog
+# skill). Warn (not fail) if this repository's ignore rules would swallow
+# either one.
 # ---------------------------------------------------------------------------
 
 function Get-IgnoringRule {
@@ -964,52 +966,75 @@ function Get-IgnoringRule {
     return "'$rule'"
 }
 
-if (Get-Command git -ErrorAction SilentlyContinue) {
-    $handoverProbe = 'ai-tooling/work/handover/branches/main/handover.md'
-    $probeOutput = @(git -C $Root check-ignore -q --no-index -- $handoverProbe 2>&1)
+function Test-CommittedWorkPath {
+    param(
+        [Parameter(Mandatory)]
+        [string]$RelativePath,
+
+        [Parameter(Mandatory)]
+        [string]$Label
+    )
+
+    $probeOutput = @(git -C $Root check-ignore -q --no-index -- $RelativePath 2>&1)
     $probeExit = $LASTEXITCODE
 
     if ($probeExit -ne 0 -and $probeExit -ne 1) {
         # e.g. 128: dubious ownership (OneDrive, network shares) or a broken
         # .git link. Report git's own message rather than skipping silently.
         $gitError = ($probeOutput | ForEach-Object { "$_" }) -join ' '
-        Warn ("could not check whether ai-tooling/work/handover/ is gitignored: git check-ignore exited with code $probeExit. " +
+        Warn ("could not check whether $Label is gitignored: git check-ignore exited with code $probeExit. " +
             "git said: $gitError")
+        return
     }
-    elseif ($probeExit -eq 0) {
-        # Git cannot re-include a file inside an excluded directory, so if a
-        # parent folder itself is ignored, the rules setup-ai-tooling.ps1
-        # appends cannot take effect. Check the parents as directories (no
-        # trailing slash) so 'ai-tooling/work/*' is not mistaken for one.
-        $blockedParent = $null
 
-        foreach ($parent in @('ai-tooling', 'ai-tooling/work')) {
-            $null = git -C $Root check-ignore -q --no-index -- $parent 2>$null
+    if ($probeExit -ne 0) {
+        Pass "not gitignored: $Label"
+        return
+    }
 
-            if ($LASTEXITCODE -eq 0) {
-                $blockedParent = $parent
-                break
-            }
+    # Git cannot re-include a file inside an excluded directory, so if a parent
+    # folder itself is ignored, the rules setup-ai-tooling.ps1 writes cannot
+    # take effect. Check parents as directories (no trailing slash) so
+    # 'ai-tooling/work/*' is not mistaken for one.
+    $parents = @(
+        'ai-tooling',
+        'ai-tooling/work',
+        $RelativePath.Substring(0, $RelativePath.LastIndexOf('/'))
+    ) | Select-Object -Unique
+
+    foreach ($parent in $parents) {
+        $null = git -C $Root check-ignore -q --no-index -- $parent 2>$null
+
+        if ($LASTEXITCODE -ne 0) {
+            continue
         }
 
-        if ($null -ne $blockedParent) {
-            $rule = Get-IgnoringRule -RelativePath $blockedParent
-            $fix = ($blockedParent -eq 'ai-tooling/work') ?
-                "Change that line to 'ai-tooling/work/*' by hand" :
-                'Remove that line by hand, or narrow it so ai-tooling/ itself is not ignored'
-            Warn ("session handovers in ai-tooling/work/handover/ cannot be committed: the whole $blockedParent/ folder is ignored by $rule. " +
-                "Git cannot re-include files inside an ignored folder, so rerunning setup-ai-tooling.ps1 will not fix this. " +
-                "$fix, then rerun setup-ai-tooling.ps1.")
+        $rule = Get-IgnoringRule -RelativePath $parent
+        $fix = switch ($parent) {
+            'ai-tooling' { 'Remove that line by hand, or narrow it so ai-tooling/ itself is not ignored' }
+            'ai-tooling/work' { "Change that line to 'ai-tooling/work/*' by hand" }
+            default { "Narrow that line by hand so $parent/ is not ignored" }
         }
-        else {
-            $rule = Get-IgnoringRule -RelativePath $handoverProbe
-            Warn ("session handovers in ai-tooling/work/handover/ cannot be committed: they are ignored by $rule. " +
-                "Rerun setup-ai-tooling.ps1 to append the managed ai-tooling work/ rules to .gitignore, then commit .gitignore.")
-        }
+
+        Warn ("$Label cannot be committed: the whole $parent/ folder is ignored by $rule. " +
+            "Git cannot re-include files inside an ignored folder, so rerunning setup-ai-tooling.ps1 will not fix this. " +
+            "$fix, then rerun setup-ai-tooling.ps1.")
+        return
     }
-    else {
-        Pass 'ai-tooling/work/handover/ is not gitignored'
-    }
+
+    $rule = Get-IgnoringRule -RelativePath $RelativePath
+    Warn ("$Label cannot be committed: ignored by $rule. " +
+        "Rerun setup-ai-tooling.ps1 to write the managed ai-tooling work/ rules to .gitignore, then commit .gitignore.")
+}
+
+if (Get-Command git -ErrorAction SilentlyContinue) {
+    Test-CommittedWorkPath `
+        -RelativePath 'ai-tooling/work/handover/branches/main/handover.md' `
+        -Label 'session handovers in ai-tooling/work/handover/'
+
+    Test-CommittedWorkPath `
+        -RelativePath 'ai-tooling/work/plans/backlog.md' `
+        -Label 'the backlog ledger ai-tooling/work/plans/backlog.md'
 }
 
 # ---------------------------------------------------------------------------
