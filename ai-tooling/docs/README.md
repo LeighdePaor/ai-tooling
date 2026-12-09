@@ -25,6 +25,7 @@ prevents it from coming back.
 | --- | --- |
 | [`review-lessons.md`](review/review-lessons.md) | Which defect patterns recur in review feedback, how often, and what rule prevents each one. |
 | [`coding-standards.md`](review/coding-standards.md) | Which lessons cleared the three-occurrence threshold and are binding coding standards. |
+| [`review-rubric.md`](review/review-rubric.md) | What every AI review tool should focus on, ignore, and how each severity level maps to a merge-blocking decision. |
 
 ## `operations/`
 

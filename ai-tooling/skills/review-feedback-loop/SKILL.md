@@ -18,12 +18,14 @@ feature-specific mistakes, typos, and personal style preferences.
 # when to use
 
 Use when asked to:
+
 - harvest lessons from code reviews
 - summarize recurring PR feedback
 - convert CI/static-analysis findings into standards
 - reduce repeated review comments across future PRs
 
 Do NOT use this skill for:
+
 - triaging a single bug fix
 - writing feature-specific implementation notes
 - preserving reviewer opinions that are not repository-wide engineering guidance
@@ -41,6 +43,7 @@ Do NOT use this skill for:
 ## 1) Discover review sources
 
 Collect findings from:
+
 - GitHub PR review comments
 - Greptile reports
 - Gemini reviews
@@ -52,6 +55,7 @@ Collect findings from:
 ## 2) Consolidate findings
 
 Normalize each finding into:
+
 - source
 - timestamp
 - PR/commit reference
@@ -65,6 +69,7 @@ Group semantically equivalent findings into one pattern. Keep a source-occurrenc
 ## 4) Categorize each finding
 
 Assign one primary category:
+
 - Architecture
 - Design Patterns
 - Security
@@ -81,6 +86,7 @@ Assign one primary category:
 Classify each deduplicated finding as either `PERMANENT` or `TEMPORARY`.
 
 Mark `PERMANENT` only when at least one applies:
+
 - likely to recur
 - repository-wide relevance
 - architectural guidance
@@ -89,6 +95,7 @@ Mark `PERMANENT` only when at least one applies:
 - security guidance
 
 Mark `TEMPORARY` when any applies:
+
 - feature-specific bug
 - typo
 - one-off implementation detail
@@ -103,6 +110,7 @@ Do not convert temporary findings into standards or lessons.
 Rewrite each accepted pattern into a reusable rule.
 
 Example transformation:
+
 - Input: `Service created a database session but never disposed it.`
 - Rule: `Always use context managers or dependency injection to dispose database sessions.`
 
@@ -134,6 +142,7 @@ Confidence
 # repository-awareness gate
 
 Before creating or changing any rule:
+
 1. Search the codebase for existing patterns.
 2. Verify whether a convention already exists.
 3. Reuse existing conventions where valid.
@@ -142,18 +151,21 @@ Before creating or changing any rule:
 # rule promotion
 
 If the same lesson appears **3 or more times**:
+
 - promote from `ai-tooling/docs/review/review-lessons.md`
 - to:
   - `ai-tooling/docs/review/coding-standards.md`, or
   - `ai-tooling/docs/review/architecture-rules.md`
 
 Promotion target selection:
+
 - architecture/system boundary guidance -> `architecture-rules.md`
 - implementation/testing/security/convention guidance -> `coding-standards.md`
 
 # metrics and trends
 
 Maintain `ai-tooling/work/review-history/metrics/review-trends.md` with:
+
 - most common review findings
 - recurring architecture mistakes
 - repeated security findings
@@ -161,11 +173,13 @@ Maintain `ai-tooling/work/review-history/metrics/review-trends.md` with:
 - repeated documentation omissions
 
 Record each run snapshot in:
+
 - `ai-tooling/work/review-history/yyyy-mm-dd-pr123.md`
 
 # implementation prompt injection requirement
 
 Before any AI coding task generation:
+
 1. Load:
    - `ai-tooling/docs/review/coding-standards.md`
    - `ai-tooling/docs/review/architecture-rules.md`
@@ -177,6 +191,7 @@ Before any AI coding task generation:
 # safety rules
 
 Never create or promote rules from:
+
 - personal reviewer preferences
 - one-off style comments
 - feature-specific implementation details
