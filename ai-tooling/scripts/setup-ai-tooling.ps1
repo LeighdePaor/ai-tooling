@@ -276,21 +276,26 @@ foreach ($relative in $init.directories) {
 #   - each .gitkeep, so the scaffolded directories survive a clone
 #   - work/handover/, which the signoff skill writes and which is committed
 #     so handovers travel between developers and sessions
+#   - work/plans/backlog.md, the shared backlog ledger, which is committed
+#     so items survive across runs, machines and developers
 #
 # The existing rules are tested with `git check-ignore --no-index` rather
 # than by matching text, so any equivalent hand-written rules are accepted.
-# Only if they give the wrong result is the managed block appended. Rules
-# later in .gitignore take precedence, so appending overrides earlier rules
-# without touching them. Nothing existing is rewritten or removed.
+# Only if they give the wrong result is the managed block written: appended
+# when absent, replaced in place when it is out of date. Rules later in
+# .gitignore take precedence, so the block overrides earlier rules without
+# touching them. Nothing outside the managed block is rewritten or removed.
 # ---------------------------------------------------------------------------
 
 $gitignoreBlockStart = '# >>> ai-tooling work/ (managed by setup-ai-tooling.ps1) >>>'
+$gitignoreBlockEnd = '# <<< ai-tooling work/ <<<'
 
 $gitignoreBlock = @'
 # >>> ai-tooling work/ (managed by setup-ai-tooling.ps1) >>>
-# AI working artifacts are per-run and not shared, except .gitkeep files and
-# session handovers. Git cannot re-include a file inside an excluded
-# directory, so subdirectories are re-included and their contents ignored.
+# AI working artifacts are per-run and not shared, except .gitkeep files,
+# session handovers and the backlog ledger. Git cannot re-include a file
+# inside an excluded directory, so subdirectories are re-included and their
+# contents ignored.
 ai-tooling/work/*
 !ai-tooling/work/.gitkeep
 !ai-tooling/work/*/
@@ -298,6 +303,8 @@ ai-tooling/work/*/**
 !ai-tooling/work/*/.gitkeep
 # Session handovers are committed so they travel between developers/sessions
 !ai-tooling/work/handover/**
+# The backlog ledger is committed so items survive across runs and machines
+!ai-tooling/work/plans/backlog.md
 # <<< ai-tooling work/ <<<
 '@
 
@@ -313,6 +320,7 @@ $gitignoreExpectations = [ordered]@{
     'ai-tooling/work/handover/branches/main/handover.md'                 = $false
     'ai-tooling/work/handover/branches/feature/x/archive/handover-1.md' = $false
     'ai-tooling/work/handover/project-context.md'    = $false
+    'ai-tooling/work/plans/backlog.md'               = $false
 }
 
 # Runs `git check-ignore` and returns its exit code and stdout. Exit 0 means
@@ -471,72 +479,112 @@ $gitignorePath = Get-RepoPath -Parts @('.gitignore')
 function Update-WorkGitignore {
     if (-not (Get-Command git -ErrorAction SilentlyContinue)) {
         Write-Host "WARN        git not found; cannot check .gitignore rules for ai-tooling/work/"
+        return
     }
-    elseif (@(Get-GitignoreMismatch).Count -eq 0) {
+
+    if (@(Get-GitignoreMismatch).Count -eq 0) {
         Write-Host "EXISTS      .gitignore rules for ai-tooling/work/"
+        return
     }
-    elseif ($null -ne ($ignoredParent = Get-IgnoredParentRule)) {
+
+    if ($null -ne ($ignoredParent = Get-IgnoredParentRule)) {
         # Left to the developer: the fix means editing or removing one of their
         # own rules, which setup does not do.
         Write-Host "WARN        .gitignore NOT updated: the whole $($ignoredParent.Parent)/ folder is ignored by"
         Write-Host "            $($ignoredParent.Rule)."
         Write-Host "            Git cannot re-include files inside an ignored folder, so session handovers"
-        Write-Host "            (ai-tooling/work/handover/) and the work/ .gitkeep files cannot be committed,"
-        Write-Host "            and the signin/signoff skills will not carry context between developers."
+        Write-Host "            (ai-tooling/work/handover/), the backlog ledger"
+        Write-Host "            (ai-tooling/work/plans/backlog.md) and the work/ .gitkeep files cannot be"
+        Write-Host "            committed, and the signin/signoff/backlog skills will not share context"
+        Write-Host "            between developers."
         Write-Host "            Narrow or remove that rule yourself (for example 'ai-tooling/work/*'),"
         Write-Host "            then rerun setup-ai-tooling.ps1 to add the managed rules."
+        return
     }
-    else {
-        $existing = ''
 
-        if (Test-Path -LiteralPath $gitignorePath -PathType Leaf) {
-            $existing = Get-Content -LiteralPath $gitignorePath -Raw
+    $existing = ''
 
-            if ($null -eq $existing) {
-                $existing = ''
-            }
+    if (Test-Path -LiteralPath $gitignorePath -PathType Leaf) {
+        $existing = Get-Content -LiteralPath $gitignorePath -Raw
+
+        if ($null -eq $existing) {
+            $existing = ''
+        }
+    }
+
+    $newline = $existing.Contains("`r`n") ? "`r`n" : "`n"
+    $normalizedBlock = ($gitignoreBlock -replace "`r?`n", $newline).TrimEnd("`r", "`n")
+
+    if ($existing.Contains($gitignoreBlockStart)) {
+        $startIndex = $existing.IndexOf($gitignoreBlockStart, [System.StringComparison]::Ordinal)
+        $endIndex = $existing.IndexOf($gitignoreBlockEnd, $startIndex, [System.StringComparison]::Ordinal)
+
+        if ($endIndex -lt 0) {
+            Write-Host "WARN        .gitignore contains '$gitignoreBlockStart' but not its end marker."
+            Write-Host "            Remove or repair the partial block by hand, then rerun setup-ai-tooling.ps1."
+            return
         }
 
-        if ($existing.Contains($gitignoreBlockStart)) {
-            # The managed block is already there but something else (for example a
-            # later rule, or an ignored parent directory) overrides it. Do not keep
-            # appending copies; report what is wrong and let a human fix it.
+        $endIndex += $gitignoreBlockEnd.Length
+
+        # Consume the line ending after the end marker so refreshing the block
+        # does not leave a blank line behind.
+        if ($endIndex -lt $existing.Length -and $existing[$endIndex] -eq "`r") { $endIndex++ }
+        if ($endIndex -lt $existing.Length -and $existing[$endIndex] -eq "`n") { $endIndex++ }
+
+        $currentBlock = $existing.Substring($startIndex, $endIndex - $startIndex).TrimEnd("`r", "`n")
+
+        if ($currentBlock -ceq $normalizedBlock) {
+            # The block is current, so something else (for example a later rule,
+            # or an ignored parent directory) overrides it. Do not keep appending
+            # copies; report what is wrong and let a human fix it.
             Write-Host "WARN        .gitignore already contains the ai-tooling work/ block but rules still mismatch:"
 
             foreach ($mismatch in @(Get-GitignoreMismatch)) {
                 Write-Host "              $mismatch"
             }
+
+            return
         }
-        else {
-            $prefix = ''
 
-            if ($existing.Length -gt 0) {
-                $prefix = $existing.EndsWith("`n") ? "`n" : "`n`n"
-            }
+        # The block is stale (for example written by an older setup): replace
+        # exactly the block, keeping everything before and after it untouched.
+        $updated = $existing.Substring(0, $startIndex) + $normalizedBlock + $newline + $existing.Substring($endIndex)
 
-            $newline = $existing.Contains("`r`n") ? "`r`n" : "`n"
-            $text = ($prefix + $gitignoreBlock + "`n") -replace "`r?`n", $newline
+        [System.IO.File]::WriteAllText(
+            $gitignorePath,
+            $updated,
+            [System.Text.UTF8Encoding]::new($false)
+        )
 
-            [System.IO.File]::AppendAllText(
-                $gitignorePath,
-                $text,
-                [System.Text.UTF8Encoding]::new($false)
-            )
+        Write-Host "UPDATE      .gitignore (refreshed ai-tooling work/ rules)"
+    }
+    else {
+        $prefix = ''
 
-            Write-Host "UPDATE      .gitignore (appended ai-tooling work/ rules)"
-
-            $remaining = @(Get-GitignoreMismatch)
-
-            foreach ($mismatch in $remaining) {
-                Write-Host "WARN        still mismatched after update: $mismatch"
-            }
-
-            if ($remaining.Count -gt 0) {
-                Write-Host "            Another ignore source may be overriding the managed rules, such as a"
-                Write-Host "            nested .gitignore or .git/info/exclude. Run validate-ai-tooling.ps1 to see"
-                Write-Host "            which rule, and fix it by hand."
-            }
+        if ($existing.Length -gt 0) {
+            $prefix = $existing.EndsWith("`n") ? "`n" : "`n`n"
         }
+
+        [System.IO.File]::AppendAllText(
+            $gitignorePath,
+            $prefix + $normalizedBlock + $newline,
+            [System.Text.UTF8Encoding]::new($false)
+        )
+
+        Write-Host "UPDATE      .gitignore (appended ai-tooling work/ rules)"
+    }
+
+    $remaining = @(Get-GitignoreMismatch)
+
+    foreach ($mismatch in $remaining) {
+        Write-Host "WARN        still mismatched after update: $mismatch"
+    }
+
+    if ($remaining.Count -gt 0) {
+        Write-Host "            Another ignore source may be overriding the managed rules, such as a"
+        Write-Host "            nested .gitignore or .git/info/exclude. Run validate-ai-tooling.ps1 to see"
+        Write-Host "            which rule, and fix it by hand."
     }
 }
 
@@ -1120,7 +1168,8 @@ Write-Host ""
 Write-Host "Local git hook (per clone, not committed):"
 Write-Host "  pre-commit secrets check (ai-tooling/scripts/check-no-secrets.ps1)"
 Write-Host ""
-Write-Host "Session handovers (ai-tooling/work/handover/) are committed; commit"
-Write-Host "the .gitignore and .gitkeep changes above if any were made."
+Write-Host "Session handovers (ai-tooling/work/handover/) and the backlog ledger"
+Write-Host "(ai-tooling/work/plans/backlog.md) are committed; commit the .gitignore"
+Write-Host "and .gitkeep changes above if any were made."
 Write-Host ""
 Write-Host "Run the validate-ai-tooling.ps1 script to validate the AI tooling setup."

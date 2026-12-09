@@ -1,6 +1,7 @@
 # [Feature Name]
 
-> Copy to `ai-tooling/work/plans/<feature>.md` and fill in. `ai-tooling/work/plans/` is gitignored.
+> Copy to `ai-tooling/work/plans/<feature>.md` and fill in. `ai-tooling/work/plans/` is gitignored,
+> except the committed backlog ledger `backlog.md`.
 
 ## Context
 [1–2 paragraphs: what this adds/changes and why. Name the closest existing analogs to mirror

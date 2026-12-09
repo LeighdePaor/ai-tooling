@@ -36,7 +36,8 @@ this once:
 4. Check `skills/` for a reusable workflow before building a new one.
 5. Read the relevant documentation before performing operational work.
 6. Store temporary AI-generated working artifacts under `work/`. It is gitignored, except
-   `work/handover/`, which is committed so session handovers travel between developers.
+   `work/handover/` (session handovers) and `work/plans/backlog.md` (the shared backlog ledger),
+   which are committed so they travel between developers.
 7. Use repository-relative paths in documentation and instructions.
 8. Do not assume permission to deploy or modify production systems.
 
@@ -46,6 +47,7 @@ Reusable workflows. Full detail and the `<stack>-verify` contract: [`skills/READ
 
 | Skill | Use it when |
 | --- | --- |
+| [`backlog`](skills/backlog/SKILL.md) | Capturing, reviewing or changing deferred work in the committed ledger `ai-tooling/work/plans/backlog.md` — add, list, update, groom, promote or close an item. |
 | [`cve-remediation`](skills/cve-remediation/SKILL.md) | A dependency audit, scanner or advisory reports a vulnerable dependency (CVE) — pins the minimum fixed version, verifies the build, proves the CVE is gone. |
 | [`gradle-verify`](skills/gradle-verify/SKILL.md) | You need a Gradle build/test/coverage run without burning context on build logs — reports a terse `BUILD:`/`COVERAGE:` sentinel. |
 | [`grill-me`](skills/grill-me/SKILL.md) | A request is ambiguous and you need to interview the user to consensus before planning. |
@@ -85,7 +87,7 @@ Index with fuller summaries: [`docs/README.md`](docs/README.md).
 | --- | --- |
 | [`templates/`](templates/) | Reusable output shapes: [`plan.md`](templates/plan.md), [`pr-summary.md`](templates/pr-summary.md), [`deploy-rollback.md`](templates/deploy-rollback.md), [`handover.md`](templates/handover.md) and [`project-context.md`](templates/project-context.md) (used by `signoff`). |
 | `scripts/` | Setup, validation and update automation. PowerShell 7+ (`pwsh`), cross-platform. Includes `check-no-secrets.ps1`, which setup installs as a git pre-commit hook. |
-| `work/` | Per-run working artifacts, gitignored. Plans in `work/plans/`, review and traceability output in `work/reviews/`, error and build logs in `work/logs/`. Exception: `work/handover/` (session handover, see `signin`/`signoff`) is committed. |
+| `work/` | Per-run working artifacts, gitignored. Plans in `work/plans/`, review and traceability output in `work/reviews/`, error and build logs in `work/logs/`. Exceptions that are committed: `work/handover/` (session handover, see `signin`/`signoff`) and `work/plans/backlog.md` (shared backlog ledger, see `backlog`). |
 
 ## Operating rules
 
