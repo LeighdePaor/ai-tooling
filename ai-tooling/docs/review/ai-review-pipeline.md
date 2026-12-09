@@ -1,0 +1,163 @@
+---
+name: ai-review-pipeline
+description: "How the deterministic AI review orchestration in .github/workflows routes pull requests through Greptile/CodeRabbit (non-production) or Gemini/Copilot (production), runs the remediation loop, and invokes the review-feedback-loop skill before a PR is marked ready for merge - plus the labels, blocking rules, secrets and override process it relies on."
+---
+
+# AI review pipeline
+
+The pipeline lives in `.github/workflows/` and runs the same rubric across every AI reviewer. It
+does not define its own review standards: reviewers are configured from
+[`review-rubric.md`](review-rubric.md), and lessons are harvested by the existing
+[`review-feedback-loop`](../../skills/review-feedback-loop/SKILL.md) skill.
+
+## Routing
+
+The target branch decides the reviewer sequence. Production branches default to `prod` and are
+configurable with the `PRODUCTION_BRANCHES` repository variable (comma-separated).
+
+| Target branch | Reviewer 1 | Reviewer 2 | Blocking policy |
+| --- | --- | --- | --- |
+| anything except a production branch | Greptile | CodeRabbit | critical, high or unclassified findings block |
+| a production branch | Gemini | Copilot | critical, high or unclassified findings block; Copilot additionally requires an `APPROVED` review |
+
+```mermaid
+flowchart TD
+    A[PR opened or updated] --> B{Target branch is a production branch?}
+    B -- No --> C[Greptile review]
+    C --> D{Blocking findings?}
+    D -- Yes --> E[VS Code Agent remediation<br/>max 3 attempts]
+    E --> C
+    D -- No --> F[CodeRabbit review]
+    F --> G{Blocking findings?}
+    G -- Yes --> H[VS Code Agent remediation<br/>max 3 attempts]
+    H --> F
+    G -- No --> R
+
+    B -- Yes --> I[Gemini review]
+    I --> J{Blocking findings?}
+    J -- Yes --> K[VS Code Agent remediation<br/>max 3 attempts]
+    K --> I
+    J -- No --> L[Copilot review]
+    L --> M{Approved and no blocking findings?}
+    M -- No --> N[VS Code Agent remediation<br/>max 3 attempts]
+    N --> L
+    M -- Yes --> R
+
+    R[review-feedback-loop skill] --> S[approved:ai + ready-for-merge]
+    S --> T[Human review and merge]
+    D -- Exhausted --> X[Pipeline fails<br/>human action required]
+    G -- Exhausted --> X
+    J -- Exhausted --> X
+    M -- Exhausted --> X
+```
+
+## Workflow files
+
+| File | Role |
+| --- | --- |
+| [`pr-router.yml`](../../../.github/workflows/pr-router.yml) | Entry point. Resolves the route, applies labels, starts the pipeline. |
+| [`review-pipeline.yml`](../../../.github/workflows/review-pipeline.yml) | Reusable orchestrator. Sequences the reviewers, the feedback loop and finalisation. |
+| [`reviewer.yml`](../../../.github/workflows/reviewer.yml) | Reusable reviewer stage: request review, wait, evaluate, remediate. |
+| [`greptile-review.yml`](../../../.github/workflows/greptile-review.yml) | Greptile wrapper for standalone or manual runs. |
+| [`coderabbit-review.yml`](../../../.github/workflows/coderabbit-review.yml) | CodeRabbit wrapper for standalone or manual runs. |
+| [`gemini-review.yml`](../../../.github/workflows/gemini-review.yml) | Gemini wrapper for standalone or manual runs. |
+| [`copilot-review.yml`](../../../.github/workflows/copilot-review.yml) | Copilot wrapper for standalone or manual runs. |
+| [`review-feedback-loop.yml`](../../../.github/workflows/review-feedback-loop.yml) | Gathers context, runs the skill, audits the run, uploads artifacts. |
+| [`override-audit.yml`](../../../.github/workflows/override-audit.yml) | Validates `override:review` against maintainer permission and records it. |
+
+The implementation is in `.github/scripts/review-pipeline/` (stage scripts) and
+`.github/scripts/lib/ReviewPipeline.psm1` (shared helpers), plus the composite action
+`.github/actions/approve-ai-findings/`.
+
+## Labels
+
+| Label | Meaning |
+| --- | --- |
+| `ai-review:enabled` | The pipeline is active on this PR. |
+| `review:<tool>` | That reviewer has requested or outstanding findings. |
+| `fixed:<tool>` | That reviewer passed (no blocking findings, or override). |
+| `ready-for-feedback-loop` | All reviews passed; the skill is running or queued. |
+| `approved:ai` | AI review (or a recorded override) is complete. |
+| `ready-for-merge` | All stages passed; waiting for a human. |
+| `needs:human-remediation` | The agent cannot push fixes (fork PR or no changes produced). |
+| `override:review` | Maintainer override request; honoured only after validation. |
+
+Labels are created on demand, so a fresh repository needs no manual setup.
+
+## Blocking rules
+
+- Findings come from **unresolved** review threads whose first comment was written by the
+  reviewer's bot account. Resolved threads never block.
+- Severity is parsed from the finding text (`[P0]`, `critical`, `[P1]`, `high`, and so on). A
+  finding with no detectable severity is treated as blocking rather than ignored, per
+  [`review-rubric.md`](review-rubric.md).
+- CodeRabbit and Greptile block on critical, high or unclassified findings, and on a
+  `CHANGES_REQUESTED` review.
+- Gemini follows the same rule; its architectural and security concerns arrive as findings.
+- Copilot additionally blocks until its review state is `APPROVED`.
+
+## Remediation loop
+
+1. Collect the blocking findings for the reviewer.
+2. Generate a remediation task summary at `ai-tooling/work/reviews/remediation-pr<N>-<tool>-attempt<M>.md`.
+3. Run the coding agent with that task (`AGENT_COMMAND`, default GitHub Copilot CLI).
+4. Commit and push the fixes to the PR branch.
+5. Re-request the same reviewer and wait for its review of the new commit.
+6. Repeat, at most **3 attempts** per reviewer. A fourth blocking verdict fails the job and the
+   pipeline.
+
+A `concurrency` group per PR cancels a stale pipeline when a new push arrives, and every verdict is
+tied to the head commit so an old review can never advance a new commit.
+
+## review-feedback-loop integration
+
+The skill is the single source of truth for learning; the workflow only gathers its inputs and
+audits the run.
+
+- **Invocation:** [`SKILL.md`](../../skills/review-feedback-loop/SKILL.md) is given to the coding
+  agent verbatim, with the inputs listed below.
+- **Inputs:** PR number, title, source and target branch, head commit, review comments, resolved
+  and unresolved threads, reviewer outputs, remediation commits, the final diff, and workflow run
+  metadata. They are written to `ai-tooling/work/reviews/feedback-loop-input-pr<N>.md`.
+- **Outputs:** the skill writes to its documented locations - `ai-tooling/docs/review/review-lessons.md`,
+  `coding-standards.md` or `architecture-rules.md` on promotion, and
+  `ai-tooling/work/review-history/` snapshots and metrics.
+- **Prerequisites:** all routed reviewers passed, `ready-for-feedback-loop` was applied, and no
+  blocking findings remain.
+- **Commit policy:** documentation changes are pushed to a `review-feedback/pr<N>-<run>` branch and
+  opened as a PR against the base branch for human review. Review history and logs are uploaded as
+  artifacts (they live under gitignored `work/`).
+- **Audit:** the workflow log and step summary record start, completion, duration and state. The
+  pipeline only fails on an `ACTIONABLE_ERROR:` reported by the skill.
+
+## Overrides
+
+A maintainer applies `override:review`. [`override-audit.yml`](../../../.github/workflows/override-audit.yml)
+checks the actor's permission (`admin`, `maintain` or `write`), records an audit entry, resolves the
+open AI threads through the `approve-ai-findings` composite action, and posts an approval marker.
+The pipeline ignores the label unless that marker exists, so a non-maintainer cannot waive reviews.
+The audit log is kept as an artifact for 90 days.
+
+## Required secrets and variables
+
+| Name | Kind | Required | Purpose |
+| --- | --- | --- | --- |
+| `AGENT_COMMAND` | secret | No | Agent command template. `{promptFile}` is replaced with the task file. Default: `copilot -p (Get-Content -Raw '{promptFile}') --allow-all-tools`. |
+| `AGENT_GH_TOKEN` | secret | No | Token used by the agent (e.g. a Copilot-enabled token). Falls back to the workflow token. |
+| `PRODUCTION_BRANCHES` | variable | No | Comma-separated production branches. Default `prod`. |
+| `COPILOT_REVIEWER_LOGIN` | variable | No | Copilot reviewer login for the review request. Default `copilot-pull-request-reviewer[bot]`. |
+
+The workflow token provides `contents: write`, `pull-requests: write` and `issues: write`. The
+reviewer bots (Greptile, CodeRabbit, Gemini Code Assist, Copilot) must be installed on the
+repository; the pipeline addresses them with their documented PR commands.
+
+## Safety notes
+
+- Fork pull requests get a read-only token. The pipeline records findings but skips remediation
+  and asks a maintainer to apply fixes.
+- The agent runs on the PR branch with repository secrets only for same-repository PRs, which are
+  authored by collaborators.
+- Remediation commits never include changes under `.github/workflows/`, `.github/scripts/` or
+  `ai-tooling/work/handover/`.
+- Reviewer logins, comment commands and the Copilot reviewer account are the only vendor-specific
+  assumptions; they are isolated in `ReviewPipeline.psm1`.

@@ -440,6 +440,32 @@ repository root to confirm Git-root discovery still works.
 
 ---
 
+## AI review pipeline
+
+`.github/workflows/` orchestrates AI review deterministically. Non-production branches run
+Greptile then CodeRabbit; production branches (`prod` by default) run Gemini then Copilot. Each
+reviewer blocks on critical, high or unclassified findings, and a remediation loop lets a coding
+agent fix them (at most 3 attempts). When every reviewer passes, the existing
+[`review-feedback-loop`](ai-tooling/skills/review-feedback-loop/SKILL.md) skill harvests durable
+lessons before the PR is labelled `ready-for-merge`.
+
+```mermaid
+flowchart LR
+    A[PR] --> B{Base branch}
+    B -- Non-production --> C[Greptile] --> D[Remediation] --> E[CodeRabbit] --> F[Remediation]
+    B -- Production --> G[Gemini] --> H[Remediation] --> I[Copilot] --> J[Remediation]
+    F --> K[review-feedback-loop]
+    J --> K
+    K --> L[approved:ai + ready-for-merge]
+    L --> M[Human merge]
+```
+
+A maintainer can waive remaining findings with `override:review`; it is only honoured after
+permission validation and is recorded in the audit log. Full details, labels and required secrets:
+[`ai-tooling/docs/review/ai-review-pipeline.md`](ai-tooling/docs/review/ai-review-pipeline.md).
+
+---
+
 ## Pull request checklist
 
 - Shared instructions are under `ai-tooling/`, not duplicated between vendors.

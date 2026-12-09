@@ -84,6 +84,7 @@ Index with fuller summaries: [`docs/README.md`](docs/README.md).
 | [`review/review-lessons.md`](docs/review/review-lessons.md) | Deduplicated engineering lessons harvested from PR reviews, and the rule that prevents each recurring defect. |
 | [`review/coding-standards.md`](docs/review/coding-standards.md) | Review lessons promoted to coding standards after recurring three or more times. |
 | [`review/review-rubric.md`](docs/review/review-rubric.md) | Shared focus, ignore and severity rubric applied by every AI review tool (CodeRabbit, Greptile, Gemini, Copilot Review). |
+| [`review/ai-review-pipeline.md`](docs/review/ai-review-pipeline.md) | How the GitHub Actions review pipeline routes PRs, blocks on findings, remediates, invokes the review-feedback-loop skill, and which labels, secrets and overrides it uses. |
 
 ## Other locations
 
