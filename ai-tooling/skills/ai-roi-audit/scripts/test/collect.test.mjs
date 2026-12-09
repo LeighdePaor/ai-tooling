@@ -252,8 +252,7 @@ test('duplicate commits keep the local file list and gain the PR number', async 
       if (args[0] === 'log') return logOutput;
       if (args[0] === 'rev-list') return '1';
       if (args[0] === 'tag' || args[0] === 'branch') return '';
-      if (args[0] === 'remote') return 'https://github.com/example-org/example-repo.git
-';
+      if (args[0] === 'remote') return 'https://github.com/example-org/example-repo.git\n';
       return '';
     }
     if (command === 'gh') {
