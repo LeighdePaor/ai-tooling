@@ -83,6 +83,7 @@ Index with fuller summaries: [`docs/README.md`](docs/README.md).
 | [`reference/subnet-masks.md`](docs/reference/subnet-masks.md) | Sizing Azure subnet masks; the two subnets a secured App Service needs. |
 | [`review/review-lessons.md`](docs/review/review-lessons.md) | Deduplicated engineering lessons harvested from PR reviews, and the rule that prevents each recurring defect. |
 | [`review/coding-standards.md`](docs/review/coding-standards.md) | Review lessons promoted to coding standards after recurring three or more times. |
+| [`review/review-rubric.md`](docs/review/review-rubric.md) | Shared focus, ignore and severity rubric applied by every AI review tool (CodeRabbit, Greptile, Gemini, Copilot Review). |
 
 ## Other locations
 
@@ -159,6 +160,9 @@ Index with fuller summaries: [`docs/README.md`](docs/README.md).
   exposure, sensitive data handling, or infrastructure.
 - Reviewer output: findings first, then open questions, then a short summary.
   Write it to `work/reviews/review-<topic>-YYYY-MM-DD.md`.
+- Apply [`docs/review/review-rubric.md`](docs/review/review-rubric.md) when reviewing or
+  triaging review comments from CodeRabbit, Greptile, Gemini or Copilot Review: report only its
+  focus areas, suppress its ignore list, and block on critical and high findings.
 - Apply [`docs/review/coding-standards.md`](docs/review/coding-standards.md) to
   behaviour-changing work, and use
   [`skills/review-feedback-loop/SKILL.md`](skills/review-feedback-loop/SKILL.md) to harvest
