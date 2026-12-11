@@ -313,6 +313,9 @@ test("a squash commit's coding evidence is attached to its pull request", () => 
   assert.ok(engineering.hours > 0);
   // Counted once, through the PR - not again as an unlinked commit.
   assert.equal(engineering.commitFallback.aiAttributedCommits, 0);
+  // The report-level aggregates are rebuilt after the squash attribution.
+  assert.equal(result.attribution.summary.pullRequestsWithCodingAgent, 1);
+  assert.ok(result.attribution.agents.some((agent) => agent.agentId === 'claude-code'));
 });
 
 test('a commit linked to a missing PR stays in the unlinked attribution metadata', () => {

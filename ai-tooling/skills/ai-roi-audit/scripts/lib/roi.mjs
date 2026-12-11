@@ -5,6 +5,7 @@ import {
   discoverUnknownAgents,
   identifyHumanRoles,
   MIN_PR_AGENT_CONFIDENCE,
+  summariseAttribution,
 } from './agents.mjs';
 import {
   classifyDocFile,
@@ -907,6 +908,9 @@ export function runAudit({ bundle, config, now = new Date(), runId, configPath =
   const attribution = attributeRepository(bundle);
   const attributionByNumber = new Map(attribution.pullRequests.map((pr) => [pr.number, pr]));
   attachSquashCommitAttribution(pullRequests, attributionByNumber, commits);
+  // The attach step amends PR attribution after attributeRepository built its
+  // aggregates, so rebuild them or the agent table and summary stay stale.
+  Object.assign(attribution, summariseAttribution(attribution.pullRequests));
 
   const prsWithAi = pullRequests.map((pr) => {
     const attr = attributionByNumber.get(pr.number);

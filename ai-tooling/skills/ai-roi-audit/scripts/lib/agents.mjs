@@ -766,6 +766,27 @@ export function attributeRepository(bundle) {
     }
   }
 
+  return {
+    pullRequests,
+    ...summariseAttribution(pullRequests),
+    commitAttribution: {
+      commitsAnalyzed: commits.length,
+      aiAttributedCommits,
+      meanConfidence: aiAttributedCommits > 0 ? round(commitConfidenceSum / aiAttributedCommits, 4) : 0,
+      agents: stableSort(
+        [...commitAgentTotals.values()],
+        (a, b) => b.commits - a.commits || a.agentId.localeCompare(b.agentId),
+      ),
+    },
+  };
+}
+
+/**
+ * Aggregate per-PR attribution into the report-level agent table and summary.
+ * Exported so callers that amend PR attribution afterwards can rebuild them
+ * instead of leaving stale totals.
+ */
+export function summariseAttribution(pullRequests) {
   const agentTotals = new Map();
   for (const pr of pullRequests) {
     for (const agent of [...pr.codingAgents, ...pr.reviewAgents]) {
@@ -803,17 +824,7 @@ export function attributeRepository(bundle) {
     .filter((value) => value > 0);
 
   return {
-    pullRequests,
     agents,
-    commitAttribution: {
-      commitsAnalyzed: commits.length,
-      aiAttributedCommits,
-      meanConfidence: aiAttributedCommits > 0 ? round(commitConfidenceSum / aiAttributedCommits, 4) : 0,
-      agents: stableSort(
-        [...commitAgentTotals.values()],
-        (a, b) => b.commits - a.commits || a.agentId.localeCompare(b.agentId),
-      ),
-    },
     summary: {
       pullRequestsAnalyzed: pullRequests.length,
       pullRequestsWithCodingAgent: codingPrs.length,
