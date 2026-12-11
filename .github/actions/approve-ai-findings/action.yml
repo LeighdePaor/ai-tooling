@@ -9,7 +9,7 @@ inputs:
     description: Token with pull-requests write and contents read
     required: true
   reviewers:
-    description: Comma-separated reviewer logins to resolve threads for
+    description: Comma-separated reviewer names (greptile, coderabbit, gemini, copilot) or exact bot logins to resolve threads for
     required: false
     default: 'greptile,coderabbit,gemini,copilot'
 
@@ -25,7 +25,19 @@ runs:
       run: |
         $ErrorActionPreference = 'Stop'
         $owner, $name = $env:GITHUB_REPOSITORY -split '/', 2
-        $patterns = @($env:REVIEWER_PATTERNS -split ',' | Where-Object { $_ })
+        # Exact bot identities only: a substring match would resolve threads
+        # from unrelated accounts whose login contains a reviewer name. REST
+        # logins carry a '[bot]' suffix that GraphQL omits, so normalise both.
+        $identities = @{
+          greptile   = 'greptile-apps'
+          coderabbit = 'coderabbitai'
+          gemini     = 'gemini-code-assist'
+          copilot    = if ($env:COPILOT_REVIEWER_LOGIN) { $env:COPILOT_REVIEWER_LOGIN } else { 'copilot-pull-request-reviewer[bot]' }
+        }
+        $logins = @($env:REVIEWER_PATTERNS -split ',' | Where-Object { $_.Trim() } | ForEach-Object {
+          $key = $_.Trim().ToLowerInvariant()
+          if ($identities.ContainsKey($key)) { $identities[$key] } else { $_.Trim() }
+        } | ForEach-Object { $_ -replace '\[bot\]$', '' })
 
         $query = @'
         query($owner: String!, $name: String!, $pr: Int!, $cursor: String) {
@@ -60,14 +72,16 @@ runs:
             $thread = $_
             -not $thread.isResolved -and
             $thread.comments.nodes.Count -gt 0 -and
-            @($patterns | Where-Object { $thread.comments.nodes[0].author.login -match $_ }).Count -gt 0
+            @($logins | Where-Object { ($thread.comments.nodes[0].author.login -replace '\[bot\]$', '') -eq $_ }).Count -gt 0
           })
 
         foreach ($thread in $targets) {
             $mutation = 'mutation($threadId: ID!) { resolveReviewThread(input: {threadId: $threadId}) { thread { id isResolved } } }'
             & gh api graphql -f "query=$mutation" -F "threadId=$($thread.id)" | Out-Null
+            if ($LASTEXITCODE -ne 0) { throw "Failed to resolve review thread $($thread.id)" }
             Write-Host "Resolved thread $($thread.id)"
         }
 
         & gh pr edit $env:PR_NUMBER --add-label 'approved:ai'
+        if ($LASTEXITCODE -ne 0) { throw 'Failed to apply the approved:ai label' }
         Write-Host "Resolved $($targets.Count) AI review thread(s) and applied approved:ai."

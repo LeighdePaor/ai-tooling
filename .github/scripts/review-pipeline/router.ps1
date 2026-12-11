@@ -14,11 +14,26 @@ $reviewers = if ($isProduction) { @('gemini', 'copilot') } else { @('greptile', 
 $route = if ($isProduction) { 'production' } else { 'non-production' }
 
 if ($Reviewer) {
+    $Reviewer = $Reviewer.Trim().ToLowerInvariant()
+    if (@('greptile', 'coderabbit', 'gemini', 'copilot') -notcontains $Reviewer) {
+        throw "Unknown reviewer '$Reviewer'. Use greptile, coderabbit, gemini or copilot."
+    }
     $route = "manual:$Reviewer"
     $reviewers = @($Reviewer)
 }
 
 $info = Get-PrInfo -Pr $pr
+# A new head invalidates earlier passes and approvals: clear them so finalize
+# cannot mark an unreviewed or rejected commit ready to merge. A same-head
+# re-run (manual single reviewer) keeps its existing passes.
+$previous = Get-PipelineStatus -Pr $pr
+$previousHead = if ($previous -and $previous.State) { $previous.State.head } else { '' }
+if ($previousHead -ne $info.headRefOid) {
+    $stale = @(@($info.labels) | Where-Object { $_ } | ForEach-Object { $_.name } | Where-Object {
+            @('approved:ai', 'ready-for-merge', 'ready-for-feedback-loop') -contains $_ -or $_ -like 'fixed:*'
+        })
+    foreach ($label in $stale) { Remove-PrLabel -Pr $pr -Name $label }
+}
 Add-PrLabel -Pr $pr -Name 'ai-review:enabled'
 foreach ($reviewer in $reviewers) {
     Add-PrLabel -Pr $pr -Name "review:$reviewer"

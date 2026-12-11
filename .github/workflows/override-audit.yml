@@ -19,6 +19,7 @@ jobs:
     env:
       PR_NUMBER: ${{ github.event.pull_request.number }}
       GH_TOKEN: ${{ github.token }}
+      COPILOT_REVIEWER_LOGIN: ${{ vars.COPILOT_REVIEWER_LOGIN }}
     steps:
       - name: Check out repository
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1

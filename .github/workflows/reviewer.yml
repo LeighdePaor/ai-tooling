@@ -54,9 +54,15 @@ jobs:
     runs-on: ubuntu-latest
     outputs:
       blocking: ${{ steps.review.outputs.blocking }}
+      same_repository: ${{ steps.review.outputs.same_repository }}
     steps:
-      - name: Check out repository
+      # Run repository scripts from trusted code only. Checking out the pull
+      # request merge ref would execute contributor-controlled scripts with
+      # this job's write token.
+      - name: Check out trusted pipeline scripts
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ github.event.repository.default_branch }}
 
       - name: Request review and evaluate findings
         id: review
@@ -69,7 +75,10 @@ jobs:
 
   remediate:
     needs: request
-    if: ${{ needs.request.outputs.blocking == 'true' }}
+    # Fork pull requests never reach this job: it holds agent secrets, and the
+    # pull request head is contributor-controlled. The request stage already
+    # labels forks for human remediation.
+    if: ${{ needs.request.outputs.blocking == 'true' && needs.request.outputs.same_repository == 'true' }}
     runs-on: ubuntu-latest
     outputs:
       blocking: ${{ steps.fix.outputs.blocking }}
@@ -78,21 +87,28 @@ jobs:
       AGENT_COMMAND: ${{ secrets.AGENT_COMMAND }}
       AGENT_GH_TOKEN: ${{ secrets.AGENT_GH_TOKEN }}
     steps:
-      - name: Check out repository
+      # Privileged scripts come from the base repository, never from the pull
+      # request tree, so a contributor cannot replace the code that runs with
+      # GH_TOKEN and the agent secrets.
+      - name: Check out trusted pipeline scripts
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
-          fetch-depth: 0
+          ref: ${{ github.event.repository.default_branch }}
+          path: trusted
 
-      - name: Check out pull request branch
-        shell: pwsh
-        run: |
-          gh pr checkout $env:PR_NUMBER
+      - name: Check out pull request head
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: refs/pull/${{ inputs.pr_number }}/head
+          fetch-depth: 0
+          path: pr
 
       - name: Remediate blocking findings
         id: fix
         shell: pwsh
+        working-directory: pr
         run: >
-          ./.github/scripts/review-pipeline/remediate.ps1
+          ../trusted/.github/scripts/review-pipeline/remediate.ps1
           -Reviewer '${{ inputs.reviewer }}'
           -MaxAttempts ${{ inputs.max_attempts }}
           -TimeoutMinutes ${{ inputs.timeout_minutes }}

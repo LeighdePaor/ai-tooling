@@ -68,17 +68,32 @@ function Confirm-Label {
 function Add-PrLabel {
     param([int]$Pr, [string]$Name)
     Confirm-Label -Name $Name
-    Invoke-Gh -AllowFailure -Quiet -Arguments @('pr', 'edit', "$Pr", '--add-label', $Name)
+    # Surface failures: a silently missing pass label makes finalize reject a
+    # reviewed commit, and a silently missing review label hides a regression.
+    Invoke-Gh -Quiet -Arguments @('pr', 'edit', "$Pr", '--add-label', $Name)
 }
 
 function Remove-PrLabel {
     param([int]$Pr, [string]$Name)
-    Invoke-Gh -AllowFailure -Quiet -Arguments @('pr', 'edit', "$Pr", '--remove-label', $Name)
+    Invoke-Gh -Quiet -Arguments @('pr', 'edit', "$Pr", '--remove-label', $Name)
+}
+
+function Get-ShortCommit {
+    param([string]$Sha)
+    if (-not $Sha) { return '' }
+    return $Sha.Substring(0, [Math]::Min(12, $Sha.Length))
 }
 
 function Set-ReviewerLabels {
-    param([int]$Pr, [string]$Reviewer, [bool]$Passed)
+    param([int]$Pr, [string]$Reviewer, [bool]$Passed, [string]$Commit = '')
+    # Pass labels are commit-scoped: a later fix commit must not inherit an
+    # earlier commit's pass.
+    $info = Get-PrInfo -Pr $Pr
+    $existing = @(@($info.labels | ForEach-Object { $_.name }) | Where-Object { $_ -like "fixed:$Reviewer@*" })
+    foreach ($label in $existing) { Remove-PrLabel -Pr $Pr -Name $label }
     if ($Passed) {
+        $short = Get-ShortCommit $Commit
+        if ($short) { Add-PrLabel -Pr $Pr -Name "fixed:$Reviewer@$short" }
         Add-PrLabel -Pr $Pr -Name "fixed:$Reviewer"
         Remove-PrLabel -Pr $Pr -Name "review:$Reviewer"
     }
@@ -92,24 +107,47 @@ function Set-ReviewerLabels {
 # Reviewers
 # ---------------------------------------------------------------------------
 
-$script:ReviewerPatterns = @{
-    greptile   = 'greptile'
-    coderabbit = 'coderabbit'
-    gemini     = 'gemini'
-    copilot    = 'copilot'
+# Exact trusted bot identities. Substring matching would let an unrelated
+# account (for example a human whose login contains "copilot") satisfy a
+# reviewer gate before the real reviewer has reviewed the commit. The REST API
+# reports bot logins with a "[bot]" suffix while GraphQL omits it, so both
+# sides are normalised before comparing.
+$script:ReviewerIdentities = @{
+    greptile   = 'greptile-apps'
+    coderabbit = 'coderabbitai'
+    gemini     = 'gemini-code-assist'
 }
 
-function Get-ReviewerPattern {
+function Get-CopilotReviewerLogin {
+    if ($env:COPILOT_REVIEWER_LOGIN) { return $env:COPILOT_REVIEWER_LOGIN.Trim() }
+    return 'copilot-pull-request-reviewer[bot]'
+}
+
+function ConvertTo-ReviewerIdentity {
+    param([string]$Login)
+    if ([string]::IsNullOrWhiteSpace($Login)) { return '' }
+    return ($Login.Trim() -replace '\[bot\]$', '')
+}
+
+function Get-ReviewerIdentities {
     param([string]$Reviewer)
     $key = $Reviewer.ToLowerInvariant()
-    if (-not $script:ReviewerPatterns.ContainsKey($key)) { throw "Unknown reviewer '$Reviewer'" }
-    return $script:ReviewerPatterns[$key]
+    if ($key -eq 'copilot') { return @(ConvertTo-ReviewerIdentity (Get-CopilotReviewerLogin)) }
+    if (-not $script:ReviewerIdentities.ContainsKey($key)) { throw "Unknown reviewer '$Reviewer'" }
+    return @($script:ReviewerIdentities[$key])
+}
+
+function Test-ReviewerLogin {
+    param([string]$Login, [string]$Reviewer)
+    $identity = ConvertTo-ReviewerIdentity $Login
+    if (-not $identity) { return $false }
+    return @(Get-ReviewerIdentities -Reviewer $Reviewer | Where-Object { $_ -eq $identity }).Count -gt 0
 }
 
 function Request-Reviewer {
     param([int]$Pr, [string]$Reviewer)
     if ($Reviewer -eq 'copilot') {
-        $login = if ($env:COPILOT_REVIEWER_LOGIN) { $env:COPILOT_REVIEWER_LOGIN } else { 'copilot-pull-request-reviewer[bot]' }
+        $login = Get-CopilotReviewerLogin
         $payload = @{ reviewers = @($login) } | ConvertTo-Json -Compress
         $result = $payload | & gh api "repos/$(Get-Repo)/pulls/$Pr/requested_reviewers" -X POST --input - 2>&1
         if ($LASTEXITCODE -eq 0) { return "requested Copilot review from $login" }
@@ -200,9 +238,8 @@ function Get-ReviewThreads {
 
 function Find-ReviewerReview {
     param([int]$Pr, [string]$Reviewer, [string]$HeadSha)
-    $pattern = Get-ReviewerPattern $Reviewer
     $reviews = @(Get-Reviews -Pr $Pr | Where-Object {
-            $_.user -and $_.user.login -match $pattern
+            $_.user -and (Test-ReviewerLogin -Login $_.user.login -Reviewer $Reviewer)
         })
     $onHead = @($reviews | Where-Object { $_.commit_id -eq $HeadSha })
     if ($onHead.Count -gt 0) { return $onHead[-1] }
@@ -211,14 +248,13 @@ function Find-ReviewerReview {
 
 function Get-ReviewerThreads {
     param([int]$Pr, [string]$Reviewer)
-    $pattern = Get-ReviewerPattern $Reviewer
     $threads = Get-ReviewThreads -Pr $Pr
     return @($threads | Where-Object {
             $first = $_.comments.nodes[0]
             -not $_.isResolved -and
             $first -and
             $first.author -and
-            $first.author.login -match $pattern
+            (Test-ReviewerLogin -Login $first.author.login -Reviewer $Reviewer)
         })
 }
 
@@ -246,7 +282,9 @@ function Get-ReviewEvaluation {
     $findings = @()
     foreach ($thread in $threads) {
         $body = (@($thread.comments.nodes) | ForEach-Object { $_.body }) -join "`n"
-        $severity = Get-SeverityFromText -Text $body
+        # Classify from the reviewer's own finding only: a participant's reply
+        # could otherwise downgrade an unclassified blocking finding.
+        $severity = Get-SeverityFromText -Text $thread.comments.nodes[0].body
         $counts[$severity] = $counts[$severity] + 1
         $findings += [pscustomobject]@{
             ThreadId = $thread.id
@@ -271,6 +309,7 @@ function Get-ReviewEvaluation {
         ReviewId       = if ($review) { $review.id } else { $null }
         ReviewState    = if ($review) { $review.state } else { 'PENDING' }
         ReviewUrl      = if ($review) { $review.html_url } else { $null }
+        ReviewBody     = if ($review) { $review.body } else { '' }
         Counts         = $counts
         Findings       = $findings
         Blocking       = [bool]$blocking
@@ -286,13 +325,16 @@ function Wait-ReviewerReview {
         [string]$Reviewer,
         [string]$HeadSha,
         [int]$TimeoutMinutes = 30,
+        [string[]]$KnownReviewIds = @(),
         [switch]$StopOnOverride
     )
     $deadline = (Get-Date).AddMinutes($TimeoutMinutes)
     while ((Get-Date) -lt $deadline) {
         if ($StopOnOverride -and (Test-OverrideMarker -Pr $Pr)) { return $null }
         $review = Find-ReviewerReview -Pr $Pr -Reviewer $Reviewer -HeadSha $HeadSha
-        if ($review) { return $review }
+        # A review that predates this request must not satisfy the wait: the
+        # request may be a re-run on an unchanged head.
+        if ($review -and $KnownReviewIds -notcontains [string]$review.id) { return $review }
         Start-Sleep -Seconds 30
     }
     throw "Timed out after $TimeoutMinutes minutes waiting for $Reviewer to review commit $HeadSha"
@@ -306,15 +348,23 @@ $script:StatusMarker = 'ai-review-pipeline-state'
 
 function Get-PipelineStatus {
     param([int]$Pr)
-    $filter = '.[] | select(.body | contains("' + $script:StatusMarker + '")) | @json'
+    # Only the workflow's own comments are trusted: any PR commenter could
+    # otherwise inject a later comment with invalid state JSON and break the
+    # status update.
+    $filter = '.[] | select(.user.login == "github-actions[bot]" and (.body | contains("' + $script:StatusMarker + '"))) | @json'
     $lines = Invoke-Gh -Arguments @(
         'api', "repos/$(Get-Repo)/issues/$Pr/comments?per_page=100", '--paginate', '--jq', $filter
     )
-    $found = @($lines | Where-Object { $_ -and "$_".Trim() } | ForEach-Object { $_ | ConvertFrom-Json })
+    $found = @($lines | Where-Object { $_ -and "$_".Trim() } | ForEach-Object {
+            try { $_ | ConvertFrom-Json } catch { $null }
+        } | Where-Object { $_ })
     if ($found.Count -eq 0) { return $null }
     $comment = $found[-1]
     $match = [regex]::Match($comment.body, '<!-- ai-review-pipeline-state:(?<json>\{.*?\}) -->', 'Singleline')
-    $state = if ($match.Success) { $match.Groups['json'].Value | ConvertFrom-Json } else { $null }
+    $state = $null
+    if ($match.Success) {
+        try { $state = $match.Groups['json'].Value | ConvertFrom-Json } catch { $state = $null }
+    }
     return [pscustomobject]@{ Id = $comment.id; Body = $comment.body; State = $state }
 }
 
@@ -393,6 +443,7 @@ function Update-PipelineStatus {
     if ($existing) {
         $payload = @{ body = $body } | ConvertTo-Json -Compress
         $payload | & gh api "repos/$(Get-Repo)/issues/comments/$($existing.Id)" -X PATCH --input - | Out-Null
+        if ($LASTEXITCODE -ne 0) { throw 'Failed to update the pipeline status comment' }
     }
     else {
         Invoke-Gh -Quiet -Arguments @('pr', 'comment', "$Pr", '--body', $body)
@@ -403,17 +454,40 @@ function Update-PipelineStatus {
 # Overrides
 # ---------------------------------------------------------------------------
 
-function Test-OverrideMarker {
+$script:OverrideMarker = 'ai-review-override-approved'
+# override-audit.yml posts the marker with the workflow token, so it is always
+# authored by github-actions[bot]. Marker text in any other comment is not
+# trusted: a user with triage permission can post it themselves.
+$script:OverrideMarkerAuthor = 'github-actions[bot]'
+
+function Get-PrLabelNames {
     param([int]$Pr)
     $info = Get-PrInfo -Pr $Pr
-    if (-not (@($info.labels.name) -contains 'override:review')) { return $false }
-    # The label alone is not enough: override-audit.yml posts this marker only
-    # after confirming the person who applied it is a maintainer.
-    $lines = Invoke-Gh -Arguments @(
-        'api', "repos/$(Get-Repo)/issues/$Pr/comments?per_page=100", '--paginate', '--jq',
-        '.[] | select(.body | contains("ai-review-override-approved")) | .id'
-    )
-    return (@($lines | Where-Object { $_ -and "$_".Trim() }).Count -gt 0)
+    # A PR with no labels must not throw under Set-StrictMode.
+    return @(@($info.labels) | Where-Object { $_ } | ForEach-Object { $_.name })
+}
+
+function Test-OverrideMarker {
+    param([int]$Pr)
+    if (-not ((Get-PrLabelNames -Pr $Pr) -contains 'override:review')) { return $false }
+    $filter = '.[] | select(.body | contains("' + $script:OverrideMarker + '")) | [.user.login, .created_at] | @tsv'
+    $markers = @(Invoke-Gh -Arguments @(
+            'api', "repos/$(Get-Repo)/issues/$Pr/comments?per_page=100", '--paginate', '--jq', $filter
+        ) | Where-Object {
+            $fields = "$_".Trim() -split "`t"
+            $fields.Count -ge 2 -and $fields[0] -eq $script:OverrideMarkerAuthor
+        } | ForEach-Object { ($_ -split "`t")[1] })
+    if ($markers.Count -eq 0) { return $false }
+    # Bind the marker to the label event: a marker older than the latest
+    # override:review label application belongs to a previous override and
+    # must not authorise the new one.
+    $labelEvents = @(Invoke-Gh -Arguments @(
+            'api', "repos/$(Get-Repo)/issues/$Pr/events?per_page=100", '--paginate', '--jq',
+            '.[] | select(.event == "labeled" and .label.name == "override:review") | .created_at'
+        ) | Where-Object { $_ -and "$_".Trim() } | ForEach-Object { "$_".Trim() })
+    if ($labelEvents.Count -eq 0) { return $false }
+    $latestLabel = [datetimeoffset]::Parse($labelEvents[-1])
+    return @($markers | Where-Object { [datetimeoffset]::Parse($_) -ge $latestLabel }).Count -gt 0
 }
 
 function Write-OverrideAudit {
@@ -459,13 +533,16 @@ function Invoke-AgentCommit {
     & git config user.name 'github-actions[bot]'
     & git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
     foreach ($path in $ProtectedPaths) {
-        & git checkout -- $path 2>$null
+        # Restore HEAD in both the index and the working tree: a plain
+        # `git checkout --` leaves staged changes in the index.
+        & git restore --source=HEAD --staged --worktree -- $path 2>$null
         & git clean -fd -- $path 2>$null
     }
     & git add -A
     $status = (@(& git status --porcelain) -join "`n")
     if (-not $status.Trim()) { return $false }
     & git commit -m $Message | Out-Host
+    if ($LASTEXITCODE -ne 0) { throw "git commit failed; nothing was pushed to $Branch" }
     & git push origin "HEAD:$Branch" | Out-Host
     if ($LASTEXITCODE -ne 0) { throw "git push to $Branch failed" }
     return $true
@@ -516,6 +593,19 @@ $excerpt
 ``````
 "@
     }
+    # A CHANGES_REQUESTED review with no inline threads still blocks; its body
+    # is the only description of what the reviewer wants fixed.
+    if ($Evaluation.ReviewState -eq 'CHANGES_REQUESTED' -and $Evaluation.ReviewBody) {
+        $findingBlocks += @"
+### [review] $Reviewer requested changes
+
+Link: $($Evaluation.ReviewUrl)
+
+``````text
+$($Evaluation.ReviewBody)
+``````
+"@
+    }
 
     $prompt = @"
 # Remediation task
@@ -543,6 +633,15 @@ $($findingBlocks -join "`n`n")
 
     $logPath = "ai-tooling/work/logs/agent-remediation-$Reviewer-pr$Pr-attempt$Attempt.log"
     $result = Invoke-AiAgent -PromptFile $promptPath -LogFile $logPath -Label "remediation $Reviewer attempt $Attempt"
+
+    if ($result.ExitCode -ne 0) {
+        # The agent may have half-finished edits: never commit or push them.
+        Invoke-Gh -AllowFailure -Quiet -Arguments @(
+            'pr', 'comment', "$Pr", '--body',
+            "The remediation agent exited with code $($result.ExitCode) for $Reviewer (attempt $Attempt of $MaxAttempts); its edits were discarded."
+        )
+        return 'no-changes'
+    }
 
     $message = @(
         "fix(review): address $Reviewer findings (attempt $Attempt of $MaxAttempts)"
@@ -573,9 +672,10 @@ function Invoke-FeedbackLoop {
     $directory = 'ai-tooling/work/reviews'
     New-Item -ItemType Directory -Force -Path $directory | Out-Null
 
-    $threads = Get-ReviewThreads -Pr $Pr
-    $reviews = Get-Reviews -Pr $Pr
-    $comments = Get-ReviewComments -Pr $Pr
+    $threads = @(Get-ReviewThreads -Pr $Pr)
+    $reviews = @(Get-Reviews -Pr $Pr)
+    # Wrap in @() so an empty result is 0, not $null (strict mode reads .Count).
+    $comments = @(Get-ReviewComments -Pr $Pr)
 
     $diffPath = Join-Path $directory "feedback-loop-diff-pr$Pr.txt"
     (& gh pr diff $Pr) | Out-File -FilePath $diffPath -Encoding utf8
@@ -684,12 +784,18 @@ Rules:
             $patchPath = Join-Path $env:RUNNER_TEMP 'review-lessons.patch'
             $patch | Out-File -FilePath $patchPath -Encoding utf8
             $target = "review-feedback/pr$Pr-$($env:GITHUB_RUN_ID)"
+            # This job never calls Invoke-AgentCommit, so configure the author
+            # here or the commit fails on the fresh runner.
+            & git config user.name 'github-actions[bot]'
+            & git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
             & git checkout -f -B $target "origin/$($info.baseRefName)" | Out-Host
             & git apply --whitespace=nowarn $patchPath
             if ($LASTEXITCODE -eq 0) {
                 & git add ai-tooling/docs/review
                 & git commit -m "docs(review): harvest lessons from PR #$Pr`n`nCo-authored-by: Copilot <223556219+Copilot@users.noreply.github.com>" | Out-Host
+                if ($LASTEXITCODE -ne 0) { throw "git commit failed for $target" }
                 & git push origin $target | Out-Host
+                if ($LASTEXITCODE -ne 0) { throw "git push failed for $target" }
                 $existing = (@(& gh pr list --head $target --json number --jq '.[0].number') -join '').Trim()
                 if ($existing) {
                     Write-Host "Documentation PR #$existing already exists for $target."

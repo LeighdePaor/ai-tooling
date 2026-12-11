@@ -135,7 +135,9 @@ audits the run.
 A maintainer applies `override:review`. [`override-audit.yml`](../../../.github/workflows/override-audit.yml)
 checks the actor's permission (`admin`, `maintain` or `write`), records an audit entry, resolves the
 open AI threads through the `approve-ai-findings` composite action, and posts an approval marker.
-The pipeline ignores the label unless that marker exists, so a non-maintainer cannot waive reviews.
+The pipeline ignores the label unless that marker exists, so a non-maintainer cannot waive reviews:
+the marker is only accepted from `github-actions[bot]` and only when it is newer than the latest
+`override:review` label event. A rejected override has the label removed again.
 The audit log is kept as an artifact for 90 days.
 
 ## Required secrets and variables
@@ -154,7 +156,13 @@ repository; the pipeline addresses them with their documented PR commands.
 ## Safety notes
 
 - Fork pull requests get a read-only token. The pipeline records findings but skips remediation
-  and asks a maintainer to apply fixes.
+  and asks a maintainer to apply fixes. The fork check runs before the privileged job: the
+  remediation job is gated on the PR being same-repository, and it is skipped entirely for forks.
+- Privileged pipeline scripts are always executed from a checkout of the base repository, never
+  from the pull request tree. The pull request head is checked out only in the working directory
+  the agent edits.
+- Reviewer identity checks match exact bot logins (normalising the REST `[bot]` suffix), so an
+  unrelated account cannot satisfy a reviewer gate.
 - The agent runs on the PR branch with repository secrets only for same-repository PRs, which are
   authored by collaborators.
 - Remediation commits never include changes under `.github/workflows/`, `.github/scripts/` or
