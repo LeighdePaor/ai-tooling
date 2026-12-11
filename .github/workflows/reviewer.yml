@@ -78,6 +78,8 @@ jobs:
                   Write-Warning 'Pipeline scripts are not on the base branch yet; using the PR head for this same-repository PR.'
                   $ref = $env:HEAD_SHA
               }
+              # The probe's 404 is expected; do not fail the step on it.
+              $LASTEXITCODE = 0
           }
           "ref=$ref" | Out-File -FilePath $env:GITHUB_OUTPUT -Append -Encoding utf8
 
