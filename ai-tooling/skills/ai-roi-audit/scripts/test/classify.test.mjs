@@ -86,6 +86,40 @@ test('outcome: explicit rejection outranks a later change on an open thread', ()
   assert.equal(outcome.outcome, 'rejected');
 });
 
+test('outcome: the finding author withdrawing its own finding blocks credit', () => {
+  const author = { login: 'demo-greptile[bot]' };
+  const outcome = classifyFindingOutcome({
+    comment: { path: 'src/a.ts', body: 'bug', author, createdAt: '2026-01-01T00:00:00Z' },
+    thread: {
+      isResolved: false,
+      path: 'src/a.ts',
+      comments: [
+        { body: 'bug', author, createdAt: '2026-01-01T00:00:00Z' },
+        { body: 'False positive, not an issue', author, createdAt: '2026-01-02T00:00:00Z' },
+      ],
+    },
+    laterCommits: [{ files: ['src/a.ts'] }],
+  });
+  assert.equal(outcome.outcome, 'rejected');
+});
+
+test('outcome: the finding author confirming its own fix is not independent evidence', () => {
+  const author = { login: 'demo-greptile[bot]' };
+  const outcome = classifyFindingOutcome({
+    comment: { path: 'src/a.ts', body: 'bug', author, createdAt: '2026-01-01T00:00:00Z' },
+    thread: {
+      isResolved: false,
+      path: 'src/a.ts',
+      comments: [
+        { body: 'bug', author, createdAt: '2026-01-01T00:00:00Z' },
+        { body: 'Fixed in abc123', author, createdAt: '2026-01-02T00:00:00Z' },
+      ],
+    },
+    laterCommits: [],
+  });
+  assert.equal(outcome.outcome, 'unresolved');
+});
+
 test('outcome: unresolved thread without changes earns partial credit', () => {
   const outcome = classifyFindingOutcome({
     comment: { path: 'src/a.ts', body: 'x' },

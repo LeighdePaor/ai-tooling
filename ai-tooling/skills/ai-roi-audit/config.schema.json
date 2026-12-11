@@ -83,8 +83,6 @@
         "hoursPerModule": { "type": "number", "minimum": 0 },
         "reviewCycleHours": { "type": "number", "minimum": 0 },
         "commentHours": { "type": "number", "minimum": 0 },
-        "hoursPerCommit": { "type": "number", "minimum": 0 },
-        "maxCommitsCounted": { "type": "number", "minimum": 0 },
         "maxPrHours": { "type": "number", "minimum": 0 },
         "maxFilesCounted": { "type": "number", "minimum": 0 },
         "maxModulesCounted": { "type": "number", "minimum": 0 },

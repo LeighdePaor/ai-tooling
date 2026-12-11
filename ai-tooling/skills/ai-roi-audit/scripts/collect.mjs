@@ -200,25 +200,39 @@ function normalizePrComments(comments, prNumber) {
   }));
 }
 
+// Agents are serialised with the fields the audit uses to rehydrate them:
+// `role` keeps the activity distinction and `evidence` explains the match.
+function serializeAgents(agents) {
+  return toArray(agents).map((agent) => ({
+    agentId: agent.agentId,
+    label: agent.label,
+    vendor: agent.vendor ?? 'Unknown',
+    role: agent.role,
+    confidence: agent.confidence,
+    evidence: toArray(agent.evidence).map((item) => ({ type: item.type, detail: item.detail })),
+  }));
+}
+
 function normalizePrCommits(commits, prNumber) {
   return toArray(commits).map((commit) => {
     const author = normalizeAuthor(toArray(commit.authors)[0]);
+    const sha = asString(commit.oid ?? commit.sha);
+    // Classify the full message before truncation: AI markers often live only
+    // in the body, and the exported copy is cut at 2000 characters.
+    const fullMessage =
+      [asString(commit.messageHeadline), asString(commit.messageBody)].filter(Boolean).join('\n\n') ||
+      asString(commit.message);
+    const classification = classifyCommit({ sha, author, authorName: author.name, message: fullMessage });
     return {
-      sha: asString(commit.oid ?? commit.sha),
+      sha,
       pullRequestNumber: prNumber,
       author,
       authorName: author.name,
       date: commit.committedDate ?? commit.authoredDate ?? null,
-      // Keep the headline as the subject, but retain the body for attribution:
-      // AI markers often live only in the body.
+      // Keep the headline as the subject, but retain the body for attribution.
       subject: truncate(asString(commit.messageHeadline ?? commit.message), 300),
-      message: truncate(
-        redactSensitive(
-          [asString(commit.messageHeadline), asString(commit.messageBody)].filter(Boolean).join('\n\n') ||
-            asString(commit.message),
-        ),
-        2000,
-      ),
+      message: truncate(redactSensitive(fullMessage), 2000),
+      agents: serializeAgents(classification.agents),
       files: [],
       source: 'github',
     };
@@ -335,6 +349,9 @@ function normaliseCommit(commit) {
     author: { ...commit.author, email: commit.authorEmailForClassification },
     message: commit.message,
     authorName: commit.author?.name,
+    // A classification made from the full message before truncation wins over
+    // one redone from the truncated export.
+    agents: commit.agents,
   });
   return {
     sha: commit.sha,
@@ -348,13 +365,7 @@ function normaliseCommit(commit) {
     source: commit.source ?? 'git',
     author: report.author,
     kind: report.kind,
-    agents: report.agents.map((agent) => ({
-      agentId: agent.agentId,
-      label: agent.label,
-      vendor: agent.vendor ?? 'Unknown',
-      confidence: agent.confidence,
-      evidence: agent.evidence.map((item) => ({ type: item.type, detail: item.detail })),
-    })),
+    agents: serializeAgents(report.agents),
   };
 }
 

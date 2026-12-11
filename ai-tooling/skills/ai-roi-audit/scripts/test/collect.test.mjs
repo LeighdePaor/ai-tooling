@@ -334,6 +334,63 @@ test('duplicate commits keep the GitHub bot identity and the local files', async
   assert.deepEqual(commit.files, ['src/a.ts']);
 });
 
+test('GitHub commit messages are classified before truncation', async () => {
+  const pullRequests = [
+    {
+      number: 8,
+      title: 'long body',
+      state: 'MERGED',
+      author: { login: 'octo-dev' },
+      commits: [
+        {
+          oid: 'abc123',
+          authors: [{ login: 'octo-dev' }],
+          committedDate: '2026-01-05T10:00:00Z',
+          messageHeadline: 'feat: long body',
+          // The AI footer sits well past the 2000-character export limit.
+          messageBody: `${'padding '.repeat(300)}\n\nMade-with: Cursor`,
+        },
+      ],
+    },
+  ];
+  const runner = async (command, args) => {
+    if (command === 'git' && args[0] === '--version') return 'git version 2.x';
+    if (command === 'gh' && args[0] === '--version') return 'gh version 2.x';
+    if (command === 'git') {
+      if (args[0] === 'rev-parse') return `${process.cwd()}\n`;
+      if (args[0] === 'log' && args.includes('--max-parents=0')) return '';
+      if (args[0] === 'log') return '';
+      if (args[0] === 'rev-list') return '0';
+      if (args[0] === 'tag' || args[0] === 'branch') return '';
+      if (args[0] === 'remote') return 'https://github.com/example-org/example-repo.git\n';
+      return '';
+    }
+    if (command === 'gh') {
+      if (args[0] === 'pr' && args[1] === 'list') return JSON.stringify(pullRequests);
+      return '[]';
+    }
+    throw new Error(`unexpected ${command}`);
+  };
+
+  const bundle = await collectEvidence({
+    cwd: process.cwd(),
+    repo: 'example-org/example-repo',
+    runner,
+    includeDiscussions: false,
+    includeActions: false,
+    includeReviewThreads: false,
+  });
+
+  const commit = bundle.commits.find((entry) => entry.sha === 'abc123');
+  assert.ok(commit);
+  assert.ok(commit.message.length <= 2000, 'the exported message stays bounded');
+  assert.ok(
+    commit.agents.some((agent) => agent.agentId === 'cursor-agent'),
+    'the footer beyond the truncation limit is still classified',
+  );
+  assert.equal(commit.agents[0].role, 'coding', 'the saved attribution keeps its role');
+});
+
 test('local commits are excluded when the checkout is a different repository', async () => {
   const logOutput =
     '\x1eabc123\x1fOcto Dev\x1focto@example.invalid\x1f2026-01-05T10:00:00Z\x1f\x1ffeat: first\x1f\x1f\n' +
