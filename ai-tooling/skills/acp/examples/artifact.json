@@ -1,0 +1,23 @@
+{
+  "acp": "1.0",
+  "hdr": {
+    "id": "tsk-1",
+    "frm": "review",
+    "to": "orch",
+    "typ": "ART",
+    "ts": "2026-12-11T12:02:00Z",
+    "ctx": "ctx-1"
+  },
+  "pay": {
+    "append": false,
+    "lastChunk": true
+  },
+  "val": {
+    "sev": "H",
+    "st": "TASK_STATE_COMPLETED",
+    "sum": "1 blocking finding: fork scripts receive credentials",
+    "art": [
+      { "path": ".github/workflows/reviewer.yml", "line": 95 }
+    ]
+  }
+}

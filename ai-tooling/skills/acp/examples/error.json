@@ -1,0 +1,15 @@
+{
+  "acp": "1.0",
+  "hdr": {
+    "id": "tsk-404",
+    "frm": "review",
+    "to": "orch",
+    "typ": "ERR",
+    "ts": "2026-12-11T12:03:00Z"
+  },
+  "pay": {},
+  "val": {
+    "err": "TaskNotFoundError",
+    "sum": "the task id does not exist or is not accessible"
+  }
+}
