@@ -1,0 +1,160 @@
+name: Reviewer stage (reusable)
+
+# One AI reviewer: request the review, wait for it, evaluate blocking
+# findings, and run the remediation loop until the reviewer passes or the
+# attempt limit is exhausted.
+
+on:
+  workflow_call:
+    inputs:
+      pr_number:
+        required: true
+        type: number
+      reviewer:
+        required: true
+        type: string
+      blocking_policy:
+        description: severity (critical/high block) or approval (review must be APPROVED)
+        required: false
+        type: string
+        default: severity
+      timeout_minutes:
+        required: false
+        type: number
+        default: 30
+      max_attempts:
+        required: false
+        type: number
+        default: 3
+    secrets:
+      AGENT_COMMAND:
+        required: false
+      AGENT_GH_TOKEN:
+        required: false
+    outputs:
+      blocking:
+        description: Whether blocking findings remain after remediation
+        value: ${{ jobs.remediate.outputs.blocking || jobs.request.outputs.blocking }}
+      exhausted:
+        description: Whether the remediation attempt limit was exhausted
+        value: ${{ jobs.remediate.outputs.exhausted || 'false' }}
+
+permissions:
+  contents: write
+  pull-requests: write
+  issues: write
+
+env:
+  PR_NUMBER: ${{ inputs.pr_number }}
+  GH_TOKEN: ${{ github.token }}
+  COPILOT_REVIEWER_LOGIN: ${{ vars.COPILOT_REVIEWER_LOGIN }}
+
+jobs:
+  request:
+    runs-on: ubuntu-latest
+    outputs:
+      blocking: ${{ steps.review.outputs.blocking }}
+      same_repository: ${{ steps.review.outputs.same_repository }}
+      evaluated_sha: ${{ steps.review.outputs.evaluated_sha }}
+      script_ref: ${{ steps.source.outputs.ref }}
+    steps:
+      # Run repository scripts from trusted code only. The base branch is used
+      # rather than the pull request merge ref, which would execute
+      # contributor-controlled scripts with this job's write token. While the
+      # pipeline itself is still being introduced on the PR branch, fall back
+      # to the PR head; a fork PR never gets that fallback.
+      - name: Resolve script source
+        id: source
+        shell: pwsh
+        env:
+          BASE_SHA: ${{ github.event.pull_request.base.sha }}
+          HEAD_SHA: ${{ github.event.pull_request.head.sha || github.sha }}
+          SAME_REPO: ${{ github.event.pull_request.head.repo.full_name == github.repository }}
+        run: |
+          $base = if ($env:BASE_SHA) { $env:BASE_SHA } else { $env:HEAD_SHA }
+          $ref = $base
+          if ($env:SAME_REPO -eq 'true' -and $base -ne $env:HEAD_SHA) {
+              & gh api "repos/$env:GITHUB_REPOSITORY/contents/.github/scripts/review-pipeline/request.ps1?ref=$base" --jq '.sha' 2>$null | Out-Null
+              if ($LASTEXITCODE -ne 0) {
+                  Write-Warning 'Pipeline scripts are not on the base branch yet; using the PR head for this same-repository PR.'
+                  $ref = $env:HEAD_SHA
+              }
+              # The probe's 404 is expected; do not fail the step on it.
+              $LASTEXITCODE = 0
+          }
+          "ref=$ref" | Out-File -FilePath $env:GITHUB_OUTPUT -Append -Encoding utf8
+
+      - name: Check out trusted pipeline scripts
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ steps.source.outputs.ref }}
+
+      - name: Request review and evaluate findings
+        id: review
+        shell: pwsh
+        run: >
+          ./.github/scripts/review-pipeline/request.ps1
+          -Reviewer '${{ inputs.reviewer }}'
+          -TimeoutMinutes ${{ inputs.timeout_minutes }}
+          -BlockingPolicy '${{ inputs.blocking_policy }}'
+
+  remediate:
+    needs: request
+    # Fork pull requests never reach this job: it holds agent secrets, and the
+    # pull request head is contributor-controlled. The request stage already
+    # labels forks for human remediation.
+    if: ${{ needs.request.outputs.blocking == 'true' && needs.request.outputs.same_repository == 'true' }}
+    runs-on: ubuntu-latest
+    # The default agent (ReviewPipeline.psm1) is the Copilot CLI. It needs the
+    # copilot-requests scope to call Copilot with GITHUB_TOKEN; job-level
+    # permissions replace the workflow-level block, so keep the existing
+    # scopes. Billing for Copilot CLI must also be allowed by the organisation.
+    permissions:
+      contents: write
+      pull-requests: write
+      issues: write
+      copilot-requests: write
+    outputs:
+      blocking: ${{ steps.fix.outputs.blocking }}
+      exhausted: ${{ steps.fix.outputs.exhausted }}
+    env:
+      AGENT_COMMAND: ${{ secrets.AGENT_COMMAND }}
+      AGENT_GH_TOKEN: ${{ secrets.AGENT_GH_TOKEN }}
+    steps:
+      # Privileged scripts come from the base repository, never from the pull
+      # request tree, so a contributor cannot replace the code that runs with
+      # GH_TOKEN and the agent secrets.
+      - name: Check out trusted pipeline scripts
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ needs.request.outputs.script_ref }}
+          path: trusted
+
+      - name: Check out pull request head
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: refs/pull/${{ inputs.pr_number }}/head
+          fetch-depth: 0
+          path: pr
+
+      # The runner image does not ship the Copilot CLI. Install it only when
+      # the default agent command is in use; a custom AGENT_COMMAND owns its
+      # own tooling.
+      - name: Ensure the default agent CLI is available
+        if: ${{ env.AGENT_COMMAND == '' }}
+        shell: bash
+        run: |
+          if ! command -v copilot >/dev/null 2>&1; then
+            npm install -g @github/copilot
+          fi
+
+      - name: Remediate blocking findings
+        id: fix
+        shell: pwsh
+        working-directory: pr
+        run: >
+          ../trusted/.github/scripts/review-pipeline/remediate.ps1
+          -Reviewer '${{ inputs.reviewer }}'
+          -MaxAttempts ${{ inputs.max_attempts }}
+          -TimeoutMinutes ${{ inputs.timeout_minutes }}
+          -BlockingPolicy '${{ inputs.blocking_policy }}'

@@ -1,0 +1,165 @@
+name: Review pipeline (reusable)
+
+# Deterministic AI review orchestration.
+#
+# Non-production branches: Greptile -> remediation -> CodeRabbit -> remediation
+# Production branches:     Gemini   -> remediation -> Copilot    -> remediation
+# Then: review-feedback-loop -> ready for merge.
+#
+# The router (pr-router.yml) decides the route and passes the reviewer order.
+
+on:
+  workflow_call:
+    inputs:
+      pr_number:
+        required: true
+        type: number
+      base_ref:
+        required: true
+        type: string
+      head_ref:
+        required: true
+        type: string
+      route:
+        required: true
+        type: string
+      reviewers:
+        description: Comma-separated reviewer order, e.g. "greptile,coderabbit"
+        required: true
+        type: string
+      same_repository:
+        description: Whether the pull request comes from this repository (false for forks)
+        required: true
+        type: boolean
+      max_attempts:
+        required: false
+        type: number
+        default: 3
+      review_timeout_minutes:
+        required: false
+        type: number
+        default: 30
+    secrets:
+      AGENT_COMMAND:
+        required: false
+      AGENT_GH_TOKEN:
+        required: false
+
+permissions:
+  contents: write
+  pull-requests: write
+  issues: write
+  copilot-requests: write
+
+env:
+  PR_NUMBER: ${{ inputs.pr_number }}
+  BASE_REF: ${{ inputs.base_ref }}
+  GH_TOKEN: ${{ github.token }}
+
+jobs:
+  greptile:
+    if: ${{ contains(format(',{0},', inputs.reviewers), ',greptile,') }}
+    uses: ./.github/workflows/reviewer.yml
+    with:
+      pr_number: ${{ inputs.pr_number }}
+      reviewer: greptile
+      blocking_policy: severity
+      timeout_minutes: ${{ inputs.review_timeout_minutes }}
+      max_attempts: ${{ inputs.max_attempts }}
+    secrets: inherit
+
+  coderabbit:
+    needs: greptile
+    # A manual single-reviewer run skips the predecessor; 'skipped' must not
+    # block the selected reviewer.
+    if: ${{ !cancelled() && (needs.greptile.result == 'success' || needs.greptile.result == 'skipped') && contains(format(',{0},', inputs.reviewers), ',coderabbit,') }}
+    uses: ./.github/workflows/reviewer.yml
+    with:
+      pr_number: ${{ inputs.pr_number }}
+      reviewer: coderabbit
+      blocking_policy: severity
+      timeout_minutes: ${{ inputs.review_timeout_minutes }}
+      max_attempts: ${{ inputs.max_attempts }}
+    secrets: inherit
+
+  gemini:
+    if: ${{ contains(format(',{0},', inputs.reviewers), ',gemini,') }}
+    uses: ./.github/workflows/reviewer.yml
+    with:
+      pr_number: ${{ inputs.pr_number }}
+      reviewer: gemini
+      blocking_policy: severity
+      timeout_minutes: ${{ inputs.review_timeout_minutes }}
+      max_attempts: ${{ inputs.max_attempts }}
+    secrets: inherit
+
+  copilot:
+    needs: gemini
+    if: ${{ !cancelled() && (needs.gemini.result == 'success' || needs.gemini.result == 'skipped') && contains(format(',{0},', inputs.reviewers), ',copilot,') }}
+    uses: ./.github/workflows/reviewer.yml
+    with:
+      pr_number: ${{ inputs.pr_number }}
+      reviewer: copilot
+      blocking_policy: approval
+      timeout_minutes: ${{ inputs.review_timeout_minutes }}
+      max_attempts: ${{ inputs.max_attempts }}
+    secrets: inherit
+
+  feedback:
+    needs: [greptile, coderabbit, gemini, copilot]
+    # The feedback loop holds agent secrets and may run the PR head while the
+    # pipeline is still being introduced, so it never runs for a fork PR.
+    if: >-
+      ${{
+        inputs.same_repository &&
+        !cancelled() &&
+        needs.greptile.result != 'failure' && needs.greptile.result != 'cancelled' &&
+        needs.coderabbit.result != 'failure' && needs.coderabbit.result != 'cancelled' &&
+        needs.gemini.result != 'failure' && needs.gemini.result != 'cancelled' &&
+        needs.copilot.result != 'failure' && needs.copilot.result != 'cancelled'
+      }}
+    uses: ./.github/workflows/review-feedback-loop.yml
+    with:
+      pr_number: ${{ inputs.pr_number }}
+      base_ref: ${{ inputs.base_ref }}
+    secrets: inherit
+
+  finalize:
+    needs: feedback
+    if: ${{ needs.feedback.result == 'success' }}
+    runs-on: ubuntu-latest
+    steps:
+      # Same trusted-source rule as the reviewer stage: never run finalize.ps1
+      # from a contributor-controlled tree.
+      - name: Resolve script source
+        id: source
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ github.token }}
+          BASE_SHA: ${{ github.event.pull_request.base.sha }}
+          HEAD_SHA: ${{ github.event.pull_request.head.sha || github.sha }}
+          SAME_REPO: ${{ github.event.pull_request.head.repo.full_name == github.repository }}
+        run: |
+          $base = if ($env:BASE_SHA) { $env:BASE_SHA } else { $env:HEAD_SHA }
+          $ref = $base
+          if ($env:SAME_REPO -eq 'true' -and $base -ne $env:HEAD_SHA) {
+              & gh api "repos/$env:GITHUB_REPOSITORY/contents/.github/scripts/review-pipeline/finalize.ps1?ref=$base" --jq '.sha' 2>$null | Out-Null
+              if ($LASTEXITCODE -ne 0) {
+                  Write-Warning 'Pipeline scripts are not on the base branch yet; using the PR head for this same-repository PR.'
+                  $ref = $env:HEAD_SHA
+              }
+              # The probe's 404 is expected; do not fail the step on it.
+              $LASTEXITCODE = 0
+          }
+          "ref=$ref" | Out-File -FilePath $env:GITHUB_OUTPUT -Append -Encoding utf8
+
+      - name: Check out trusted pipeline scripts
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ steps.source.outputs.ref }}
+
+      - name: Mark ready for merge
+        shell: pwsh
+        run: >
+          ./.github/scripts/review-pipeline/finalize.ps1
+          -Reviewers '${{ inputs.reviewers }}'

@@ -50,6 +50,7 @@ Reusable workflows. Full detail and the `<stack>-verify` contract: [`skills/READ
 | [`backlog`](skills/backlog/SKILL.md) | Capturing, reviewing or changing deferred work in the committed ledger `ai-tooling/work/plans/backlog.md` — add, list, update, groom, promote or close an item. |
 | [`cve-remediation`](skills/cve-remediation/SKILL.md) | A dependency audit, scanner or advisory reports a vulnerable dependency (CVE) — pins the minimum fixed version, verifies the build, proves the CVE is gone. |
 | [`gradle-verify`](skills/gradle-verify/SKILL.md) | You need a Gradle build/test/coverage run without burning context on build logs — reports a terse `BUILD:`/`COVERAGE:` sentinel. |
+| [`ai-roi-audit`](skills/ai-roi-audit/SKILL.md) | You need an evidence-based estimate of engineering, review, testing, documentation and defect-prevention value created by AI coding and review agents, with confidence scores. |
 | [`grill-me`](skills/grill-me/SKILL.md) | A request is ambiguous and you need to interview the user to consensus before planning. |
 | [`pr-summary`](skills/pr-summary/SKILL.md) | Writing a PR description or branch summary in the repository's established style. |
 | [`signin`](skills/signin/SKILL.md) | Starting or resuming a session — loads `work/handover/` context instead of scanning the repository. Read-only. |
@@ -80,6 +81,10 @@ Index with fuller summaries: [`docs/README.md`](docs/README.md).
 | --- | --- |
 | [`reference/nsg-rules.md`](docs/reference/nsg-rules.md) | Azure NSG priority scoping and the matching inbound/outbound rule requirement. |
 | [`reference/subnet-masks.md`](docs/reference/subnet-masks.md) | Sizing Azure subnet masks; the two subnets a secured App Service needs. |
+| [`review/review-lessons.md`](docs/review/review-lessons.md) | Deduplicated engineering lessons harvested from PR reviews, and the rule that prevents each recurring defect. |
+| [`review/coding-standards.md`](docs/review/coding-standards.md) | Review lessons promoted to coding standards after recurring three or more times. |
+| [`review/review-rubric.md`](docs/review/review-rubric.md) | Shared focus, ignore and severity rubric applied by every AI review tool (CodeRabbit, Greptile, Gemini, Copilot Review). |
+| [`review/ai-review-pipeline.md`](docs/review/ai-review-pipeline.md) | How the GitHub Actions review pipeline routes PRs, blocks on findings, remediates, invokes the review-feedback-loop skill, and which labels, secrets and overrides it uses. |
 
 ## Other locations
 
@@ -156,6 +161,13 @@ Index with fuller summaries: [`docs/README.md`](docs/README.md).
   exposure, sensitive data handling, or infrastructure.
 - Reviewer output: findings first, then open questions, then a short summary.
   Write it to `work/reviews/review-<topic>-YYYY-MM-DD.md`.
+- Apply [`docs/review/review-rubric.md`](docs/review/review-rubric.md) when reviewing or
+  triaging review comments from CodeRabbit, Greptile, Gemini or Copilot Review: report only its
+  focus areas, suppress its ignore list, and block on critical and high findings.
+- Apply [`docs/review/coding-standards.md`](docs/review/coding-standards.md) to
+  behaviour-changing work, and use
+  [`skills/review-feedback-loop/SKILL.md`](skills/review-feedback-loop/SKILL.md) to harvest
+  new lessons when the same finding recurs.
 - If tests cannot run, say so and why.
 - Log significant rounds in
   `work/logs/agents-build-log-YYYY-MM-DD.md`.

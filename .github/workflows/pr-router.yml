@@ -1,0 +1,108 @@
+name: PR review router
+
+# Entry point of the AI review pipeline.
+#
+# Non-production branches (anything except the production branches):
+#   Greptile -> remediation -> CodeRabbit -> remediation -> feedback loop
+# Production branches (default: "prod", override with the
+# PRODUCTION_BRANCHES repository variable):
+#   Gemini -> remediation -> Copilot -> remediation -> feedback loop
+#
+# One pipeline per pull request: a new push cancels the previous run so a
+# stale review never advances a newer commit.
+
+on:
+  pull_request:
+    types: [opened, synchronize, reopened, ready_for_review, edited]
+  workflow_dispatch:
+    inputs:
+      pr_number:
+        description: Pull request number
+        required: true
+        type: number
+      reviewer:
+        description: Optional single reviewer to run (greptile, coderabbit, gemini, copilot)
+        required: false
+        type: string
+        default: ''
+
+concurrency:
+  group: ai-review-router-${{ github.event.pull_request.number || inputs.pr_number }}
+  # A title/body edit reruns nothing (the route job skips it), so it must not
+  # cancel the review already in progress. A base-branch edit does reroute.
+  cancel-in-progress: ${{ github.event.action != 'edited' || github.event.changes.base != null }}
+
+permissions:
+  contents: write
+  pull-requests: write
+  issues: write
+  copilot-requests: write
+
+jobs:
+  route:
+    # 'edited' also fires for title and body changes; reroute only when the
+    # base branch changed, because that can move the PR between routes.
+    if: ${{ github.event_name != 'pull_request' || github.event.action != 'edited' || github.event.changes.base != null }}
+    runs-on: ubuntu-latest
+    outputs:
+      route: ${{ steps.route.outputs.route }}
+      reviewers: ${{ steps.route.outputs.reviewers }}
+      base: ${{ steps.route.outputs.base }}
+      head: ${{ steps.route.outputs.head }}
+      same_repository: ${{ steps.route.outputs.same_repository }}
+    steps:
+      # Run repository scripts from trusted code only. The base branch is used
+      # rather than the pull request merge ref, which would execute
+      # contributor-controlled scripts in this job. While the pipeline itself is
+      # still being introduced on the PR branch, fall back to the PR head for a
+      # same-repository PR; a fork PR never gets that fallback.
+      - name: Resolve script source
+        id: source
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ github.token }}
+          BASE_SHA: ${{ github.event.pull_request.base.sha }}
+          HEAD_SHA: ${{ github.event.pull_request.head.sha || github.sha }}
+          SAME_REPO: ${{ github.event.pull_request.head.repo.full_name == github.repository }}
+        run: |
+          $base = if ($env:BASE_SHA) { $env:BASE_SHA } else { $env:HEAD_SHA }
+          $ref = $base
+          if ($env:SAME_REPO -eq 'true' -and $base -ne $env:HEAD_SHA) {
+              & gh api "repos/$env:GITHUB_REPOSITORY/contents/.github/scripts/review-pipeline/router.ps1?ref=$base" --jq '.sha' 2>$null | Out-Null
+              if ($LASTEXITCODE -ne 0) {
+                  Write-Warning 'Pipeline scripts are not on the base branch yet; using the PR head for this same-repository PR.'
+                  $ref = $env:HEAD_SHA
+              }
+              # The probe's 404 is expected; do not fail the step on it.
+              $LASTEXITCODE = 0
+          }
+          "ref=$ref" | Out-File -FilePath $env:GITHUB_OUTPUT -Append -Encoding utf8
+
+      - name: Check out repository
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ steps.source.outputs.ref }}
+
+      - name: Resolve branch route
+        id: route
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ github.token }}
+          PR_NUMBER: ${{ github.event.pull_request.number || inputs.pr_number }}
+          BASE_REF: ${{ github.event.pull_request.base.ref }}
+          PRODUCTION_BRANCHES: ${{ vars.PRODUCTION_BRANCHES || 'prod' }}
+        run: >
+          ./.github/scripts/review-pipeline/router.ps1
+          -Reviewer '${{ inputs.reviewer }}'
+
+  pipeline:
+    needs: route
+    uses: ./.github/workflows/review-pipeline.yml
+    with:
+      pr_number: ${{ github.event.pull_request.number || inputs.pr_number }}
+      base_ref: ${{ needs.route.outputs.base }}
+      head_ref: ${{ needs.route.outputs.head }}
+      route: ${{ needs.route.outputs.route }}
+      reviewers: ${{ needs.route.outputs.reviewers }}
+      same_repository: ${{ needs.route.outputs.same_repository == 'true' }}
+    secrets: inherit

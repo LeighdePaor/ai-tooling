@@ -1,0 +1,177 @@
+{
+  "schemaVersion": "{{SCHEMA_VERSION}}",
+  "toolVersion": "{{TOOL_VERSION}}",
+  "run": {
+    "runId": "{{RUN_ID}}",
+    "generatedAt": "{{GENERATED_AT}}",
+    "evidenceSha256": "{{EVIDENCE_SHA256}}",
+    "configHash": "{{CONFIG_SHA256}}",
+    "configPath": "{{CONFIG_PATH}}",
+    "mode": "{{MODE}}"
+  },
+  "repository": {
+    "owner": "{{OWNER}}",
+    "name": "{{NAME}}",
+    "fullName": "{{FULL_NAME}}",
+    "createdAt": "{{CREATED_AT}}",
+    "defaultBranch": "{{DEFAULT_BRANCH}}",
+    "primaryLanguage": "{{PRIMARY_LANGUAGE}}",
+    "languages": {},
+    "isPrivate": null
+  },
+  "collection": {
+    "mode": "{{MODE}}",
+    "collectedAt": "{{COLLECTED_AT}}",
+    "since": null,
+    "sources": [
+      { "source": "{{SOURCE}}", "ok": true, "count": 0 }
+    ],
+    "warnings": [],
+    "counts": {
+      "pullRequests": 0,
+      "reviews": 0,
+      "reviewComments": 0,
+      "issueComments": 0,
+      "issues": 0,
+      "discussions": 0,
+      "commits": 0,
+      "releases": 0,
+      "workflowRuns": 0,
+      "contributors": 0,
+      "reviewThreads": 0
+    }
+  },
+  "attribution": {
+    "summary": {
+      "pullRequestsAnalyzed": 0,
+      "pullRequestsWithCodingAgent": 0,
+      "pullRequestsWithReviewAgent": 0,
+      "distinctAgents": 0,
+      "meanAttributionConfidence": 0
+    },
+    "agents": [
+      {
+        "agentId": "{{AGENT_ID}}",
+        "label": "{{AGENT_LABEL}}",
+        "vendor": "{{VENDOR}}",
+        "roles": ["coding"],
+        "pullRequests": 0,
+        "maxConfidence": 0
+      }
+    ],
+    "unknownAgents": [],
+    "humanRoles": {
+      "summary": {
+        "humanReviewers": 0,
+        "maintainers": 0,
+        "owners": 0,
+        "releaseApprovers": 0,
+        "manualQa": 0,
+        "totalHumans": 0
+      }
+    },
+    "method": []
+  },
+  "findings": {
+    "summary": {
+      "aiFindings": 0,
+      "aiAccepted": 0,
+      "aiRejected": 0,
+      "aiUnresolved": 0,
+      "aiUnknown": 0,
+      "aiHours": 0,
+      "aiDefectValue": 0,
+      "humanFindings": 0,
+      "humanAccepted": 0,
+      "humanRejected": 0,
+      "humanUnresolved": 0,
+      "humanHours": 0,
+      "humanDefectValue": 0,
+      "humanValidationRate": null,
+      "humanOverrideRate": null,
+      "aiAccuracyEstimate": null,
+      "aiAccuracyConfidence": "very-low",
+      "byCategory": {},
+      "bySeverity": {},
+      "byOutcome": {},
+      "byAgent": []
+    },
+    "byAgent": [],
+    "items": []
+  },
+  "estimates": {
+    "engineering": { "hours": 0, "value": 0, "perPullRequest": [], "confidence": {}, "method": "{{ENGINEERING_METHOD}}" },
+    "review": { "hours": 0, "value": 0, "findings": 0, "accepted": 0, "rejected": 0, "confidence": {}, "method": "{{REVIEW_METHOD}}" },
+    "testing": { "hours": 0, "value": 0, "contributions": [], "confidence": {}, "method": "{{TESTING_METHOD}}" },
+    "documentation": { "hours": 0, "value": 0, "byType": {}, "contributions": [], "confidence": {}, "method": "{{DOCUMENTATION_METHOD}}" },
+    "delivery": {
+      "hours": 0,
+      "value": 0,
+      "adoptionDate": null,
+      "adoptionBasis": "{{ADOPTION_BASIS}}",
+      "adoptionConfidence": 0,
+      "leadTime": { "beforeHours": 0, "afterHours": 0, "reductionHours": null, "beforeSamples": 0, "afterSamples": 0, "reason": "{{REASON}}" },
+      "dora": {},
+      "confidence": {},
+      "method": "{{DELIVERY_METHOD}}"
+    },
+    "defectPrevention": {
+      "hours": 0,
+      "value": 0,
+      "findings": 0,
+      "humanComparisonValue": 0,
+      "combinedReviewValue": 0,
+      "confidence": {},
+      "method": "{{DEFECT_METHOD}}"
+    }
+  },
+  "dora": {},
+  "costs": {
+    "total": null,
+    "currency": "USD",
+    "basis": "{{COST_BASIS}}",
+    "months": 0,
+    "breakdown": [],
+    "blendedHourlyRate": 0,
+    "windowMonths": 0
+  },
+  "roi": {
+    "categories": [],
+    "totalHours": 0,
+    "totalValue": 0,
+    "aiToolCost": null,
+    "netBenefit": 0,
+    "roiMultiple": null,
+    "roiPercentage": null,
+    "grossValueOnly": true,
+    "confidence": 0,
+    "confidenceBand": "{{CONFIDENCE_BAND}}"
+  },
+  "confidence": {
+    "overall": {
+      "score": 0,
+      "band": "very-low",
+      "bandLabel": "Very low",
+      "factors": [],
+      "capsApplied": [],
+      "summary": "{{CONFIDENCE_SUMMARY}}"
+    },
+    "estimates": {}
+  },
+  "assumptions": [],
+  "limitations": [],
+  "secondaryMetadata": {
+    "note": "Metadata only. Never used to compute value.",
+    "pullRequests": 0,
+    "commits": 0,
+    "contributors": 0,
+    "releases": 0,
+    "linesOfCode": null,
+    "storyPoints": null,
+    "percentAiWritten": null
+  },
+  "privacy": {
+    "humanIdentitiesIncluded": false,
+    "aggregation": "Human activity is aggregated into roles by default; no email addresses are collected or reported."
+  }
+}

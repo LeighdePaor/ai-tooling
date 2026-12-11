@@ -12,6 +12,10 @@ are read on demand, not pulled into every session.
   stable `BL-###` IDs, without losing history.
 - **[`pr-summary`](pr-summary/SKILL.md)** — writes a PR summary for the current branch in this repo's dash-bullet house
   style, with a request/response sample for endpoint changes.
+- **[`ai-roi-audit`](ai-roi-audit/SKILL.md)** — attributes coding and review activity to AI agents, then estimates the
+  engineering, review, testing, documentation and defect-prevention value they displaced. Reports carry evidence,
+  assumptions, confidence scores and an explicit "what this does not prove" section. Read-only collection from git and
+  `gh`, or offline from a cached export.
 - **[`grill-me`](grill-me/SKILL.md)** — interviews the user with clarifying questions until reaching a common
   understanding of a request.
 - **[`gradle-verify`](gradle-verify/SKILL.md)** — runs a Gradle build/test/coverage cycle quietly and reports a terse

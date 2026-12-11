@@ -14,6 +14,9 @@ structure the source of truth.
 > This file covers working **on** this repository: setup, validation, contributing, and installing
 > the tooling elsewhere.
 
+New here? [`README-SKILLS.md`](README-SKILLS.md) is a one-page guide to every skill in this
+repository.
+
 ## Why this exists
 
 AI development tools use different filenames and directories for repository instructions:
@@ -437,6 +440,34 @@ pwsh ./ai-tooling/scripts/validate-ai-tooling.ps1
 
 Run setup more than once to verify it remains idempotent, and run both from a directory below the
 repository root to confirm Git-root discovery still works.
+
+---
+
+## AI review pipeline
+
+`.github/workflows/` orchestrates AI review deterministically. Non-production branches run
+Greptile then CodeRabbit; production branches (`prod` by default) run Gemini then Copilot. Each
+reviewer blocks on critical, high or unclassified findings, and a remediation loop lets a coding
+agent fix them (at most 3 attempts). When every reviewer passes, the existing
+[`review-feedback-loop`](ai-tooling/skills/review-feedback-loop/SKILL.md) skill harvests durable
+lessons before the PR is labelled `ready-for-merge`. If the harvesting agent fails, the run is
+recorded with a warning and the lessons PR is skipped - finalization can still mark the PR ready,
+so review the feedback-loop artifacts when a run reports a failure.
+
+```mermaid
+flowchart LR
+    A[PR] --> B{Base branch}
+    B -- Non-production --> C[Greptile] --> D[Remediation] --> E[CodeRabbit] --> F[Remediation]
+    B -- Production --> G[Gemini] --> H[Remediation] --> I[Copilot] --> J[Remediation]
+    F --> K[review-feedback-loop]
+    J --> K
+    K --> L[approved:ai + ready-for-merge]
+    L --> M[Human merge]
+```
+
+A maintainer can waive remaining findings with `override:review`; it is only honoured after
+permission validation and is recorded in the audit log. Full details, labels and required secrets:
+[`ai-tooling/docs/review/ai-review-pipeline.md`](ai-tooling/docs/review/ai-review-pipeline.md).
 
 ---
 
