@@ -82,7 +82,10 @@ The implementation is in `.github/scripts/review-pipeline/` (stage scripts) and
 | `needs:human-remediation` | The agent cannot push fixes (fork PR or no changes produced). |
 | `override:review` | Maintainer override request; honoured only after validation. |
 
-Labels are created on demand, so a fresh repository needs no manual setup.
+Most labels are created on demand by the pipeline, so a fresh repository needs no manual setup -
+except `override:review`, which a human applies: create it once with
+`gh label create override:review --description "Request a maintainer review override"` before
+using it.
 
 ## Blocking rules
 
@@ -94,7 +97,9 @@ Labels are created on demand, so a fresh repository needs no manual setup.
 - CodeRabbit and Greptile block on critical, high or unclassified findings, and on a
   `CHANGES_REQUESTED` review.
 - Gemini follows the same rule; its architectural and security concerns arrive as findings.
-- Copilot additionally blocks until its review state is `APPROVED`.
+- Copilot additionally blocks until its review state is `APPROVED`. Approving reviews are opt-in:
+  the repository must allow Copilot code review to submit approving reviews. A clean `COMMENTED`
+  review is reported as a configuration error instead of sending clean code to remediation.
 
 ## Remediation loop
 
@@ -125,14 +130,17 @@ audits the run.
 - **Prerequisites:** all routed reviewers passed, `ready-for-feedback-loop` was applied, and no
   blocking findings remain.
 - **Commit policy:** documentation changes are pushed to a `review-feedback/pr<N>-<run>` branch and
-  opened as a PR against the base branch for human review. Review history and logs are uploaded as
-  artifacts (they live under gitignored `work/`).
+  opened as a PR against the base branch for human review. Opening that PR with `github.token`
+  requires **Allow GitHub Actions to create and approve pull requests** (Settings -> Actions ->
+  General -> Workflow permissions); an organisation policy can also block it. Review history and
+  logs are uploaded as artifacts (they live under gitignored `work/`).
 - **Audit:** the workflow log and step summary record start, completion, duration and state. The
   pipeline only fails on an `ACTIONABLE_ERROR:` reported by the skill.
 
 ## Overrides
 
-A maintainer applies `override:review`. [`override-audit.yml`](../../../.github/workflows/override-audit.yml)
+A maintainer applies `override:review` (create the label once per repository - the pipeline only
+reads it). [`override-audit.yml`](../../../.github/workflows/override-audit.yml)
 checks the actor's permission (`admin`, `maintain` or `write`), records an audit entry, resolves the
 open AI threads through the `approve-ai-findings` composite action, and posts an approval marker.
 The pipeline ignores the label unless that marker exists, so a non-maintainer cannot waive reviews:
