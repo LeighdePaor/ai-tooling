@@ -1,5 +1,0 @@
-{
-  "acp":"1.0",
-  "hdr":{"id":"tsk-1","frm":"orch","to":"review","typ":"TSK","ts":"2026-12-11T12:00:00Z"},
-  "pay":{"objective":"review_pr"}
-}
