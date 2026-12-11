@@ -34,10 +34,10 @@ on:
     outputs:
       blocking:
         description: Whether blocking findings remain after remediation
-        value: ${{ jobs.remediate.outputs.blocking }}
+        value: ${{ jobs.remediate.outputs.blocking || jobs.request.outputs.blocking }}
       exhausted:
         description: Whether the remediation attempt limit was exhausted
-        value: ${{ jobs.remediate.outputs.exhausted }}
+        value: ${{ jobs.remediate.outputs.exhausted || 'false' }}
 
 permissions:
   contents: write
@@ -55,6 +55,7 @@ jobs:
     outputs:
       blocking: ${{ steps.review.outputs.blocking }}
       same_repository: ${{ steps.review.outputs.same_repository }}
+      evaluated_sha: ${{ steps.review.outputs.evaluated_sha }}
       script_ref: ${{ steps.source.outputs.ref }}
     steps:
       # Run repository scripts from trusted code only. The base branch is used
@@ -104,6 +105,15 @@ jobs:
     # labels forks for human remediation.
     if: ${{ needs.request.outputs.blocking == 'true' && needs.request.outputs.same_repository == 'true' }}
     runs-on: ubuntu-latest
+    # The default agent (ReviewPipeline.psm1) is the Copilot CLI. It needs the
+    # copilot-requests scope to call Copilot with GITHUB_TOKEN; job-level
+    # permissions replace the workflow-level block, so keep the existing
+    # scopes. Billing for Copilot CLI must also be allowed by the organisation.
+    permissions:
+      contents: write
+      pull-requests: write
+      issues: write
+      copilot-requests: write
     outputs:
       blocking: ${{ steps.fix.outputs.blocking }}
       exhausted: ${{ steps.fix.outputs.exhausted }}
@@ -126,6 +136,17 @@ jobs:
           ref: refs/pull/${{ inputs.pr_number }}/head
           fetch-depth: 0
           path: pr
+
+      # The runner image does not ship the Copilot CLI. Install it only when
+      # the default agent command is in use; a custom AGENT_COMMAND owns its
+      # own tooling.
+      - name: Ensure the default agent CLI is available
+        if: ${{ env.AGENT_COMMAND == '' }}
+        shell: bash
+        run: |
+          if ! command -v copilot >/dev/null 2>&1; then
+            npm install -g @github/copilot
+          fi
 
       - name: Remediate blocking findings
         id: fix
