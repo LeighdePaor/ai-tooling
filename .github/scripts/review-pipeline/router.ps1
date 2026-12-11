@@ -25,10 +25,13 @@ if ($Reviewer) {
 $info = Get-PrInfo -Pr $pr
 # A new head invalidates earlier passes and approvals: clear them so finalize
 # cannot mark an unreviewed or rejected commit ready to merge. A same-head
-# re-run (manual single reviewer) keeps its existing passes.
+# re-run (manual single reviewer) keeps its existing passes. A base change
+# reroutes the PR without moving the head, so it invalidates readiness too.
 $previous = Get-PipelineStatus -Pr $pr
 $previousHead = if ($previous -and $previous.State) { $previous.State.head } else { '' }
-if ($previousHead -ne $info.headRefOid) {
+$previousBase = if ($previous -and $previous.State) { $previous.State.base } else { '' }
+$routeChanged = [bool]($previousBase -and $previousBase -ne $base)
+if ($previousHead -ne $info.headRefOid -or $routeChanged) {
     $stale = @(@($info.labels) | Where-Object { $_ } | ForEach-Object { $_.name } | Where-Object {
             @('approved:ai', 'ready-for-merge', 'ready-for-feedback-loop') -contains $_ -or $_ -like 'fixed:*'
         })
