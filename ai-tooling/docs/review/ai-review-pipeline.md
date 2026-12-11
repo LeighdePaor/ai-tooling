@@ -135,6 +135,9 @@ audits the run.
 A maintainer applies `override:review`. [`override-audit.yml`](../../../.github/workflows/override-audit.yml)
 checks the actor's permission (`admin`, `maintain` or `write`), records an audit entry, resolves the
 open AI threads through the `approve-ai-findings` composite action, and posts an approval marker.
+It is triggered by `pull_request_target` so that an override on a fork PR can write with the base
+repository token. It checks out the base repository only: no PR head code is ever checked out or
+executed there, which is the invariant that keeps the privileged trigger safe.
 The pipeline ignores the label unless that marker exists, so a non-maintainer cannot waive reviews:
 the marker is only accepted from `github-actions[bot]` and only when it is newer than the latest
 `override:review` label event. A rejected override has the label removed again.

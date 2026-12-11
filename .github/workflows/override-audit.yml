@@ -2,9 +2,15 @@ name: Review override audit
 
 # Records an override:review label applied by a maintainer. The override is
 # only honoured by the pipeline after this workflow posts its approval marker.
+#
+# INVARIANT: this workflow is triggered by pull_request_target so that a fork
+# PR's override can write with the base repository token. It must therefore
+# NEVER check out, execute or otherwise touch pull request head code: it checks
+# out the base repository only, validates the actor's permission, and writes.
+# Any step that runs PR-controlled content here would hand it this token.
 
 on:
-  pull_request:
+  pull_request_target:
     types: [labeled]
 
 permissions:
@@ -21,8 +27,12 @@ jobs:
       GH_TOKEN: ${{ github.token }}
       COPILOT_REVIEWER_LOGIN: ${{ vars.COPILOT_REVIEWER_LOGIN }}
     steps:
+      # Base repository only (the default ref of pull_request_target). Never
+      # add a PR-head ref here - see the invariant at the top of the file.
       - name: Check out repository
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ github.event.pull_request.base.sha }}
 
       - name: Validate and record override
         id: record
