@@ -2,6 +2,13 @@ name: Copilot review
 
 # Standalone / manually dispatchable Copilot stage of the review pipeline.
 # Copilot blocks until its review is APPROVED (GitHub review status).
+#
+# Prerequisites:
+# - "Copilot code review" must be enabled for the repository.
+# - Copilot must be allowed to submit approving reviews. With the default
+#   settings even a clean review is COMMENTED; the approval policy reports that
+#   as a configuration error instead of remediating clean code (see
+#   Get-ReviewEvaluation in ReviewPipeline.psm1).
 
 on:
   workflow_call:

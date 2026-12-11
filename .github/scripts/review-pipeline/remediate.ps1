@@ -9,13 +9,22 @@ Import-Module (Join-Path $PSScriptRoot '..' 'lib' 'ReviewPipeline.psm1') -Force
 $pr = [int]$env:PR_NUMBER
 
 function Complete-Stage {
-    param([bool]$Blocking, [bool]$Exhausted, [int]$Attempt, [string]$State)
+    param([bool]$Blocking, [bool]$Exhausted, [int]$Attempt, [string]$State, [string]$Reason = '')
     Write-GithubOutput @{
         blocking  = $Blocking.ToString().ToLowerInvariant()
         exhausted = $Exhausted.ToString().ToLowerInvariant()
         attempts  = $Attempt
     }
-    Write-GithubSummary ("### $Reviewer remediation`n`n- Attempts used: $Attempt of $MaxAttempts`n- Blocking: $Blocking`n- Exhausted: $Exhausted`n- Final review state: $State")
+    $summary = @(
+        "### $Reviewer remediation",
+        '',
+        "- Attempts used: $Attempt of $MaxAttempts",
+        "- Blocking: $Blocking",
+        "- Exhausted: $Exhausted",
+        "- Final review state: $State"
+    )
+    if ($Reason) { $summary += "- Stop reason: $Reason" }
+    Write-GithubSummary ($summary -join "`n")
 }
 
 $info = Get-PrInfo -Pr $pr
@@ -39,6 +48,7 @@ if (Test-OverrideMarker -Pr $pr) {
 }
 
 $attempt = 0
+$stopReason = ''
 while ($attempt -lt $MaxAttempts -and $evaluation.Blocking) {
     $attempt++
     Update-PipelineStatus -Pr $pr -Reviewer $Reviewer -Status 'remediating' -Blocking $evaluation.BlockingCount `
@@ -46,6 +56,7 @@ while ($attempt -lt $MaxAttempts -and $evaluation.Blocking) {
 
     $outcome = Invoke-Remediation -Pr $pr -Reviewer $Reviewer -Evaluation $evaluation -Attempt $attempt -MaxAttempts $MaxAttempts
     if ($outcome -ne 'pushed') {
+        $stopReason = "agent outcome '$outcome'"
         break
     }
 
@@ -65,20 +76,26 @@ while ($attempt -lt $MaxAttempts -and $evaluation.Blocking) {
         $evaluation = Get-ReviewEvaluation -Pr $pr -Reviewer $Reviewer -HeadSha $info.headRefOid -BlockingPolicy $BlockingPolicy
     }
     catch {
+        $stopReason = "remediation wait failed: $($_.Exception.Message)"
         Write-Warning $_
         break
     }
 }
 
 if ($evaluation.Blocking) {
+    # 'exhausted' means the attempt limit was reached; a break out of the loop
+    # (no changes, agent failure, wait error) is an early stop and must not
+    # claim the limit was exhausted.
+    $exhausted = (-not $stopReason) -and ($attempt -ge $MaxAttempts)
+    $reason = if ($exhausted) { 'attempt limit exhausted' } elseif ($stopReason) { "stopped early: $stopReason" } else { 'stopped early' }
     Set-ReviewerLabels -Pr $pr -Reviewer $Reviewer -Passed $false
     Update-PipelineStatus -Pr $pr -Reviewer $Reviewer -Status 'failed' -Blocking $evaluation.BlockingCount `
-        -Attempt $attempt -Next 'remediation exhausted - human action required'
+        -Attempt $attempt -Next "$reason - human action required"
     Invoke-Gh -AllowFailure -Quiet -Arguments @(
         'pr', 'comment', "$pr", '--body',
-        "❌ $Reviewer remediation failed after $attempt of $MaxAttempts attempts. $($evaluation.BlockingCount) blocking finding(s) remain (critical $($evaluation.Counts['critical']), high $($evaluation.Counts['high']), unclassified $($evaluation.Counts['unknown'])). A human must resolve them or apply ``override:review``."
+        "❌ $Reviewer remediation failed after $attempt of $MaxAttempts attempts ($reason). $($evaluation.BlockingCount) blocking finding(s) remain (critical $($evaluation.Counts['critical']), high $($evaluation.Counts['high']), unclassified $($evaluation.Counts['unknown'])). A human must resolve them or apply ``override:review``."
     )
-    Complete-Stage -Blocking $true -Exhausted $true -Attempt $attempt -State $evaluation.ReviewState
+    Complete-Stage -Blocking $true -Exhausted $exhausted -Attempt $attempt -State $evaluation.ReviewState -Reason $reason
     exit 1
 }
 
