@@ -49,7 +49,8 @@ case-sensitive.
 | Field | Required | Meaning |
 | --- | --- | --- |
 | `acp` | yes | Protocol version, always the string `1.0` |
-| `hdr.id` | yes | Task or message id (A2A `Task.id` / `Message.taskId`) |
+| `hdr.id` | yes | Task or message id (A2A `Task.id` / `Message.messageId`) |
+| `hdr.task` | no | Existing task id for a follow-up message (A2A `Message.taskId`) |
 | `hdr.frm` | yes | Sender agent id |
 | `hdr.to` | yes | Recipient agent id (or A2A `tenant`) |
 | `hdr.typ` | yes | Message type, see below |
@@ -87,10 +88,11 @@ A2A's canonical model (`Task`, `Message`, `Part`, `Artifact`, `AgentCard`, `Task
 
 | ACP | A2A |
 | --- | --- |
-| `hdr.id` | `Task.id` (server-assigned) and `Message.taskId` on follow-ups |
+| `hdr.id` | `Task.id` (server-assigned) and `Message.messageId` |
+| `hdr.task` | `Message.taskId` on follow-ups |
 | `hdr.ctx` | `contextId` |
 | `hdr.frm` / `hdr.to` | sender identity from `AgentCard.name`; recipient via `tenant` routing |
-| `hdr.typ` = `TSK` | `SendMessage` with `Message(role=ROLE_USER, parts=[Part(data=pay)])` |
+| `hdr.typ` = `TSK` | `SendMessage` with `Message(role=ROLE_USER, parts=[Part(data=pay)])`, plus `taskId=hdr.task` on a follow-up |
 | `hdr.typ` = `STS` / `UPD` | `TaskStatusUpdateEvent.status` (state plus `message`) |
 | `hdr.typ` = `ART` | `TaskArtifactUpdateEvent.artifact` (`Artifact(parts=[Part(data=val)])`) |
 | `hdr.typ` = `CAN` | `CancelTask` |
@@ -160,8 +162,13 @@ authentication carries credentials out of band (`AuthenticationInfo`), not in th
 
 # scripts
 
+Run these from the skill directory: `ai-tooling/skills/acp` in the tooling source repository, or
+`ai-tooling/core/skills/acp` when the tooling is vendored into another repository.
+
 - `node scripts/validate.mjs <file...>` - validate ACP message/agent JSON files against
-  `schemas/`; exits non-zero on the first invalid file with the failing field.
-- `node scripts/map-to-a2a.mjs to-a2a <file>` - print the A2A JSON shape for an ACP message.
+  `schemas/`; exits non-zero on the first invalid file with the failing field, e.g.
+  `node scripts/validate.mjs examples/request.json`.
+- `node scripts/map-to-a2a.mjs to-a2a <file>` - print the A2A JSON shape for an ACP message, e.g.
+  `node scripts/map-to-a2a.mjs to-a2a examples/update.json`.
 - `node scripts/map-to-a2a.mjs to-acp <file>` - reverse-map an A2A message/task JSON to ACP.
 - Tests: `node --test scripts/test`.
