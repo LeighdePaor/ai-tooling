@@ -27,6 +27,10 @@ on:
         description: Comma-separated reviewer order, e.g. "greptile,coderabbit"
         required: true
         type: string
+      same_repository:
+        description: Whether the pull request comes from this repository (false for forks)
+        required: true
+        type: boolean
       max_attempts:
         required: false
         type: number
@@ -102,8 +106,11 @@ jobs:
 
   feedback:
     needs: [greptile, coderabbit, gemini, copilot]
+    # The feedback loop holds agent secrets and may run the PR head while the
+    # pipeline is still being introduced, so it never runs for a fork PR.
     if: >-
       ${{
+        inputs.same_repository &&
         !cancelled() &&
         needs.greptile.result != 'failure' && needs.greptile.result != 'cancelled' &&
         needs.coderabbit.result != 'failure' && needs.coderabbit.result != 'cancelled' &&
@@ -121,8 +128,34 @@ jobs:
     if: ${{ needs.feedback.result == 'success' }}
     runs-on: ubuntu-latest
     steps:
-      - name: Check out repository
+      # Same trusted-source rule as the reviewer stage: never run finalize.ps1
+      # from a contributor-controlled tree.
+      - name: Resolve script source
+        id: source
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ github.token }}
+          BASE_SHA: ${{ github.event.pull_request.base.sha }}
+          HEAD_SHA: ${{ github.event.pull_request.head.sha || github.sha }}
+          SAME_REPO: ${{ github.event.pull_request.head.repo.full_name == github.repository }}
+        run: |
+          $base = if ($env:BASE_SHA) { $env:BASE_SHA } else { $env:HEAD_SHA }
+          $ref = $base
+          if ($env:SAME_REPO -eq 'true' -and $base -ne $env:HEAD_SHA) {
+              & gh api "repos/$env:GITHUB_REPOSITORY/contents/.github/scripts/review-pipeline/finalize.ps1?ref=$base" --jq '.sha' 2>$null | Out-Null
+              if ($LASTEXITCODE -ne 0) {
+                  Write-Warning 'Pipeline scripts are not on the base branch yet; using the PR head for this same-repository PR.'
+                  $ref = $env:HEAD_SHA
+              }
+              # The probe's 404 is expected; do not fail the step on it.
+              $LASTEXITCODE = 0
+          }
+          "ref=$ref" | Out-File -FilePath $env:GITHUB_OUTPUT -Append -Encoding utf8
+
+      - name: Check out trusted pipeline scripts
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ steps.source.outputs.ref }}
 
       - name: Mark ready for merge
         shell: pwsh
