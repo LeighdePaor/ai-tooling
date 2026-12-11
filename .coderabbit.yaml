@@ -1,24 +1,10 @@
 reviews:
   profile: assertive
-
-instructions: |
-  Apply the shared review rubric (canonical copy: ai-tooling/docs/review/review-rubric.md).
-
-  Focus on:
-  - Bugs
-  - Security vulnerabilities
-  - Performance issues
-  - Maintainability
-  - Missing tests
-
-  Ignore:
-  - Minor style issues already enforced by linters
-  - Subjective formatting choices
-  - Naming preferences
-  - Whitespace
-
-  Severity:
-  - Critical: security exploit, data loss, production outage
-  - High: functional bug, broken edge case
-  - Medium: maintainability risk, performance issue
-  - Low: future technical debt
+  # The policy lives in one place: the shared rubric. Keep this a pointer so
+  # CodeRabbit cannot drift from the other reviewers.
+  path_instructions:
+    - path: '**'
+      instructions: |
+        Apply the shared review rubric (canonical copy:
+        ai-tooling/docs/review/review-rubric.md). It defines the focus areas,
+        the exclusions and the severity scale - do not apply a separate policy.

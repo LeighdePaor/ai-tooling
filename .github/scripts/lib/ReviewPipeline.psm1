@@ -470,6 +470,21 @@ function Get-PrLabelNames {
     return @(@($info.labels) | Where-Object { $_ } | ForEach-Object { $_.name })
 }
 
+function Get-LatestOverrideEvent {
+    param([int]$Pr)
+    # Newest labeled event for the override label, or $null when none exists.
+    $lines = Invoke-Gh -Arguments @(
+        'api', "repos/$(Get-Repo)/issues/$Pr/events?per_page=100", '--paginate', '--jq',
+        '.[] | select(.event == "labeled" and .label.name == "override:review") | [.created_at, .actor.login] | @tsv'
+    )
+    $events = @($lines | Where-Object { $_ -and "$_".Trim() } | ForEach-Object {
+            $fields = "$_".Trim() -split "`t"
+            if ($fields.Count -ge 2) { [pscustomobject]@{ CreatedAt = $fields[0]; Actor = $fields[1] } }
+        } | Sort-Object -Property CreatedAt)
+    if ($events.Count -eq 0) { return $null }
+    return $events[-1]
+}
+
 function Test-OverrideMarker {
     param([int]$Pr)
     if (-not ((Get-PrLabelNames -Pr $Pr) -contains 'override:review')) { return $false }
