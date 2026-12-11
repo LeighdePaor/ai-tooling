@@ -221,10 +221,13 @@ export function classifyFindingOutcome({
     : comments.slice(1);
   const authorLogin = asString(comment?.author?.login).toLowerCase();
   const allReplies = [...laterComments, ...toArray(replies)]
-    // A reviewer confirming its own finding is not independent evidence.
+    // A reviewer confirming its own finding is not independent evidence, but
+    // its explicit retraction is: a self-withdrawal must still reject the
+    // finding instead of leaving a later unrelated change to earn credit.
     .filter((reply) => {
       const replyAuthor = asString(reply.author?.login).toLowerCase();
-      return !authorLogin || !replyAuthor || replyAuthor !== authorLogin;
+      if (!authorLogin || !replyAuthor || replyAuthor !== authorLogin) return true;
+      return REJECTION_PHRASES.some((pattern) => pattern.test(asString(reply.body)));
     })
     .sort((a, b) => {
       const left = parseDate(a.createdAt);

@@ -500,6 +500,49 @@ function estimateDocumentation(pullRequests, attributionByNumber, config, blende
   };
 }
 
+/**
+ * A squash or merge commit belongs to its pull request but is not one of the
+ * PR's branch commits, so PR attribution never sees it. Attach its coding
+ * evidence to the PR before the commit list excludes it, so the signal earns
+ * PR credit once instead of being dropped.
+ */
+function attachSquashCommitAttribution(pullRequests, attributionByNumber, commits) {
+  const prByMergeSha = new Map();
+  for (const pr of toArray(pullRequests)) {
+    for (const sha of [pr.mergeCommit, pr.mergeCommitSha, pr.squashCommit]) {
+      if (sha) prByMergeSha.set(String(sha), Number(pr.number));
+    }
+  }
+  for (const commit of toArray(commits)) {
+    const prNumber = prByMergeSha.get(asString(commit.sha));
+    if (prNumber === undefined) continue;
+    const attribution = attributionByNumber.get(prNumber);
+    if (!attribution) continue;
+    const report = classifyCommit(commit);
+    const credited = report.agents.filter(
+      (agent) => (agent.confidence ?? 0) >= MIN_PR_AGENT_CONFIDENCE,
+    );
+    if (credited.length === 0) continue;
+    for (const agent of credited) {
+      const existing = attribution.codingAgents.find((entry) => entry.agentId === agent.agentId);
+      if (existing) {
+        existing.confidence = Math.max(existing.confidence, agent.confidence ?? 0);
+        existing.occurrences = (existing.occurrences ?? 1) + 1;
+      } else {
+        attribution.codingAgents.push({ ...agent, role: agent.role ?? 'coding', occurrences: 1 });
+      }
+    }
+    attribution.codingAgents = stableSort(
+      attribution.codingAgents,
+      (a, b) => b.confidence - a.confidence || a.agentId.localeCompare(b.agentId),
+    );
+    attribution.codingConfidence = round(
+      attribution.codingAgents.reduce((max, agent) => Math.max(max, agent.confidence ?? 0), 0),
+      4,
+    );
+  }
+}
+
 function estimateEngineering(pullRequests, attributionByNumber, reviews, reviewComments, issueComments, commits, config, blendedRate) {
   const perPullRequest = [];
   let hours = 0;
@@ -527,9 +570,10 @@ function estimateEngineering(pullRequests, attributionByNumber, reviews, reviewC
   }
 
   // Commits outside a pull request (direct pushes, squash-merged history,
-  // git-only mode) still carry AI attribution. Credit them conservatively,
-  // but not when the commit is already represented by a collected PR: a
-  // squash commit keeps its PR reference or the PR's merge SHA.
+  // git-only mode) are attribution evidence only: commit counts never drive
+  // ROI. They are still classified and reported so a missing PR link stays
+  // visible instead of silently disappearing. Their coding evidence is
+  // attached to the matching PR before this list is formed.
   const prByMergeSha = new Map();
   const collectedPrNumbers = new Set();
   for (const pr of toArray(pullRequests)) {
@@ -539,8 +583,10 @@ function estimateEngineering(pullRequests, attributionByNumber, reviews, reviewC
     }
   }
   const linkedPrNumber = (commit) => {
+    // A link only suppresses the unlinked record when that PR was actually
+    // collected: an offline export can keep a commit linked to a missing PR.
     const direct = prNumberOf(commit);
-    if (direct !== null) return direct;
+    if (direct !== null && collectedPrNumbers.has(Number(direct))) return direct;
     const bySha = prByMergeSha.get(asString(commit.sha));
     if (bySha !== undefined) return bySha;
     const reference = asString(commit.message ?? commit.subject).match(/(?:\(#|Merge pull request #|PR #)(\d+)/i);
@@ -560,14 +606,7 @@ function estimateEngineering(pullRequests, attributionByNumber, reviews, reviewC
           .map((agent) => agent.confidence ?? 0),
       ),
     }));
-  const counted = Math.min(attributed.length, Number(config.effortModel.maxCommitsCounted));
   const commitMeanConfidence = attributed.length > 0 ? mean(attributed.map((report) => report.confidence)) : 0;
-  const commitHours =
-    counted *
-    Number(config.effortModel.hoursPerCommit) *
-    commitMeanConfidence *
-    Number(config.effortModel.calibrationFactor);
-  hours += commitHours;
 
   return {
     hours: round(hours, 2),
@@ -576,10 +615,9 @@ function estimateEngineering(pullRequests, attributionByNumber, reviews, reviewC
     commitFallback: {
       unlinkedCommitsAnalyzed: unlinkedReports.length,
       aiAttributedCommits: attributed.length,
-      countedCommits: counted,
       meanConfidence: round(commitMeanConfidence, 4),
-      hours: round(commitHours, 2),
-      note: 'Direct or unlinked commits are credited at hoursPerCommit x confidence x calibration, capped by maxCommitsCounted.',
+      creditedHours: 0,
+      note: 'Unlinked AI commits are attribution evidence only; commit counts never drive ROI.',
     },
   };
 }
@@ -845,6 +883,7 @@ export function runAudit({ bundle, config, now = new Date(), runId, configPath =
 
   const attribution = attributeRepository(bundle);
   const attributionByNumber = new Map(attribution.pullRequests.map((pr) => [pr.number, pr]));
+  attachSquashCommitAttribution(pullRequests, attributionByNumber, commits);
 
   const prsWithAi = pullRequests.map((pr) => {
     const attr = attributionByNumber.get(pr.number);

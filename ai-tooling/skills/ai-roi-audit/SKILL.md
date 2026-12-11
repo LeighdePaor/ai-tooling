@@ -165,7 +165,7 @@ assumptions and confidence.
 
 | Model | Estimate | Conservative controls |
 | --- | --- | --- |
-| Engineering effort | `expectedManualHours(PR) x creditedLeverage x blendedRate`, plus unlinked AI commits at `hoursPerCommit x confidence x calibration` | Expected hours use files changed, modules, review cycles and comment volume - no LOC. Leverage is capped (`maxAiLeverage`, default 35%) then calibrated (`0.8`). Commit credit is capped by `maxCommitsCounted`. |
+| Engineering effort | `expectedManualHours(PR) x creditedLeverage x blendedRate` | Expected hours use files changed, modules, review cycles and comment volume - no LOC. Leverage is capped (`maxAiLeverage`, default 35%) then calibrated (`0.8`). Commits are attribution evidence only: commit counts never add value. |
 | Review effort | `sum(effortPerFinding(category) x severityMultiplier x outcomeCredit x attributionConfidence)` | Accepted = 1, unresolved = `0.25`, rejected = 0. Findings per PR per agent are capped. |
 | Testing effort | AI-authored test/mock/fixture files x hours per file x coding confidence | File-level evidence only; coverage claims are not made without coverage data. |
 | Documentation effort | AI-authored doc files by type x hours per type x coding confidence | README, changelog, architecture, onboarding, API and other are weighted separately. |
