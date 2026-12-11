@@ -40,10 +40,34 @@ jobs:
       AGENT_COMMAND: ${{ secrets.AGENT_COMMAND }}
       AGENT_GH_TOKEN: ${{ secrets.AGENT_GH_TOKEN }}
     steps:
+      # Trusted-source rule: the skill's scripts come from the base branch. A
+      # same-repository PR falls back to its head while the pipeline is still
+      # being introduced; a fork PR never gets that fallback.
+      - name: Resolve script source
+        id: source
+        shell: pwsh
+        env:
+          BASE_SHA: ${{ github.event.pull_request.base.sha }}
+          HEAD_SHA: ${{ github.event.pull_request.head.sha || github.sha }}
+          SAME_REPO: ${{ github.event.pull_request.head.repo.full_name == github.repository }}
+        run: |
+          $base = if ($env:BASE_SHA) { $env:BASE_SHA } else { $env:HEAD_SHA }
+          $ref = $base
+          if ($env:SAME_REPO -eq 'true' -and $base -ne $env:HEAD_SHA) {
+              & gh api "repos/$env:GITHUB_REPOSITORY/contents/.github/scripts/review-pipeline/feedback-loop.ps1?ref=$base" --jq '.sha' 2>$null | Out-Null
+              if ($LASTEXITCODE -ne 0) {
+                  Write-Warning 'Pipeline scripts are not on the base branch yet; using the PR head for this same-repository PR.'
+                  $ref = $env:HEAD_SHA
+              }
+              # The probe's 404 is expected; do not fail the step on it.
+              $LASTEXITCODE = 0
+          }
+          "ref=$ref" | Out-File -FilePath $env:GITHUB_OUTPUT -Append -Encoding utf8
+
       - name: Check out base branch
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
-          ref: ${{ inputs.base_ref }}
+          ref: ${{ steps.source.outputs.ref }}
           fetch-depth: 0
 
       - name: Run review-feedback-loop skill

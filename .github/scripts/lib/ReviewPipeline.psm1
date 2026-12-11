@@ -443,13 +443,18 @@ function Update-PipelineStatus {
     }
 
     $body = Format-PipelineStatus -State $state
+    # A fork run gets a read-only token, so status writes can be denied. Same
+    # contract as Add-PrLabel: warn and continue - routing and the local state
+    # file are the mandatory outputs, and finalize fails closed on a missing
+    # pass label rather than trusting this comment.
     if ($existing) {
         $payload = @{ body = $body } | ConvertTo-Json -Compress
-        $payload | & gh api "repos/$(Get-Repo)/issues/comments/$($existing.Id)" -X PATCH --input - | Out-Null
-        if ($LASTEXITCODE -ne 0) { throw 'Failed to update the pipeline status comment' }
+        $payload | & gh api "repos/$(Get-Repo)/issues/comments/$($existing.Id)" -X PATCH --input - 2>$null | Out-Null
+        if ($LASTEXITCODE -ne 0) { Write-Warning "Could not update the pipeline status comment on PR #$Pr (the token may be read-only)." }
     }
     else {
-        Invoke-Gh -Quiet -Arguments @('pr', 'comment', "$Pr", '--body', $body)
+        Invoke-Gh -AllowFailure -Quiet -Arguments @('pr', 'comment', "$Pr", '--body', $body)
+        if ($LASTEXITCODE -ne 0) { Write-Warning "Could not create the pipeline status comment on PR #$Pr (the token may be read-only)." }
     }
 }
 

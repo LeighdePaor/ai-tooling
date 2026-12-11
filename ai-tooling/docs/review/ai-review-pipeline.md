@@ -135,6 +135,9 @@ audits the run.
 A maintainer applies `override:review`. [`override-audit.yml`](../../../.github/workflows/override-audit.yml)
 checks the actor's permission (`admin`, `maintain` or `write`), records an audit entry, resolves the
 open AI threads through the `approve-ai-findings` composite action, and posts an approval marker.
+It is triggered by `pull_request_target` so that an override on a fork PR can write with the base
+repository token. It checks out the base repository only: no PR head code is ever checked out or
+executed there, which is the invariant that keeps the privileged trigger safe.
 The pipeline ignores the label unless that marker exists, so a non-maintainer cannot waive reviews:
 the marker is only accepted from `github-actions[bot]` and only when it is newer than the latest
 `override:review` label event. A rejected override has the label removed again.
@@ -158,6 +161,12 @@ repository; the pipeline addresses them with their documented PR commands.
 - Fork pull requests get a read-only token. The pipeline records findings but skips remediation
   and asks a maintainer to apply fixes. The fork check runs before the privileged job: the
   remediation job is gated on the PR being same-repository, and it is skipped entirely for forks.
+  The feedback loop is gated the same way.
+  Router label and status-comment writes are best-effort on the read-only token (they warn and
+  continue): routing, the job outputs and the local state file still complete, and `finalize`
+  fails closed on a missing pass label.
+- A manual dispatch is classified from the API (`isCrossRepository`), not from the event payload,
+  so dispatching a run against a fork PR cannot route it into a privileged stage.
 - Privileged pipeline scripts are executed from a checkout of the base repository, never from the
   pull request tree. While the pipeline is still being introduced on a PR branch (the scripts are
   not on the base branch yet), a same-repository PR falls back to its own head with a warning; a
