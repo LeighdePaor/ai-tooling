@@ -16,6 +16,17 @@ Relatively stable technical knowledge: architecture, conventions, schemas, APIs,
 | [`nsg-rules.md`](reference/nsg-rules.md) | How Azure NSG rule priorities are scoped (per subnet, per direction), why cross-subnet traffic needs a matching outbound *and* inbound rule, and when to use a service tag rather than a CIDR. |
 | [`subnet-masks.md`](reference/subnet-masks.md) | How to size Azure subnet masks to avoid address exhaustion — including why a fully secured App Service needs two subnets. |
 
+## `review/`
+
+Durable guidance distilled from pull request reviews: what keeps going wrong and the rule that
+prevents it from coming back.
+
+| Document | What it answers |
+| --- | --- |
+| [`review-lessons.md`](review/review-lessons.md) | Which defect patterns recur in review feedback, how often, and what rule prevents each one. |
+| [`coding-standards.md`](review/coding-standards.md) | Which lessons cleared the three-occurrence threshold and are binding coding standards. |
+| [`review-rubric.md`](review/review-rubric.md) | What every AI review tool should focus on, ignore, and how each severity level maps to a merge-blocking decision. |
+| [`ai-review-pipeline.md`](review/ai-review-pipeline.md) | How the AI review workflows route, block, remediate and hand off to the review-feedback-loop skill - and the labels, secrets and override process they use. |
 
 ## `operations/`
 

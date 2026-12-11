@@ -1,0 +1,40 @@
+name: Greptile review
+
+# Standalone / manually dispatchable Greptile stage of the review pipeline.
+# The router normally calls the reusable pipeline, which calls reviewer.yml
+# directly; this wrapper exists so one reviewer can be re-run on its own.
+
+on:
+  workflow_call:
+    inputs:
+      pr_number:
+        required: true
+        type: number
+    secrets:
+      AGENT_COMMAND:
+        required: false
+      AGENT_GH_TOKEN:
+        required: false
+  workflow_dispatch:
+    inputs:
+      pr_number:
+        description: Pull request number
+        required: true
+        type: number
+
+permissions:
+  contents: write
+  pull-requests: write
+  issues: write
+  copilot-requests: write
+
+jobs:
+  greptile:
+    uses: ./.github/workflows/reviewer.yml
+    with:
+      pr_number: ${{ inputs.pr_number }}
+      reviewer: greptile
+      blocking_policy: severity
+    secrets:
+      AGENT_COMMAND: ${{ secrets.AGENT_COMMAND }}
+      AGENT_GH_TOKEN: ${{ secrets.AGENT_GH_TOKEN }}

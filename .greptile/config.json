@@ -1,0 +1,26 @@
+{
+  "commentTypes": ["logic", "syntax"],
+  "instructions": "Apply the shared review rubric (canonical copy: ai-tooling/docs/review/review-rubric.md). It defines the focus areas, the exclusions and the severity scale - do not apply a separate policy.",
+  "rules": [
+    {
+      "id": "rubric-critical",
+      "rule": "Label security exploits, data loss and production outages as critical in the finding text and treat them as blocking.",
+      "severity": "high"
+    },
+    {
+      "id": "rubric-high",
+      "rule": "Treat functional bugs and broken edge cases as high-severity, merge-blocking findings.",
+      "severity": "high"
+    },
+    {
+      "id": "rubric-medium",
+      "rule": "Treat maintainability risks and performance issues as medium-severity findings.",
+      "severity": "medium"
+    },
+    {
+      "id": "rubric-low",
+      "rule": "Treat future technical debt as low-severity findings.",
+      "severity": "low"
+    }
+  ]
+}

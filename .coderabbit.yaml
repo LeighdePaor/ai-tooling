@@ -1,0 +1,10 @@
+reviews:
+  profile: assertive
+  # The policy lives in one place: the shared rubric. Keep this a pointer so
+  # CodeRabbit cannot drift from the other reviewers.
+  path_instructions:
+    - path: '**'
+      instructions: |
+        Apply the shared review rubric (canonical copy:
+        ai-tooling/docs/review/review-rubric.md). It defines the focus areas,
+        the exclusions and the severity scale - do not apply a separate policy.
