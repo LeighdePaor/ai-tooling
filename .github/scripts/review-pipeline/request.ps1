@@ -12,7 +12,7 @@ $head = $info.headRefOid
 if (Test-OverrideMarker -Pr $pr) {
     Set-ReviewerLabels -Pr $pr -Reviewer $Reviewer -Passed $true -Commit $head
     Update-PipelineStatus -Pr $pr -Reviewer $Reviewer -Status 'overridden' -Next 'override approved by maintainer'
-    Write-GithubOutput @{ blocking = 'false'; overridden = 'true'; review_state = 'OVERRIDDEN'; blocking_count = 0 }
+    Write-GithubOutput @{ blocking = 'false'; overridden = 'true'; review_state = 'OVERRIDDEN'; blocking_count = 0; evaluated_sha = $head }
     Write-GithubSummary "### $Reviewer review`n`nOverride approved by a maintainer - stage marked as passed."
     exit 0
 }
@@ -28,8 +28,25 @@ $review = Wait-ReviewerReview -Pr $pr -Reviewer $Reviewer -HeadSha $head -Timeou
 if (-not $review) {
     Set-ReviewerLabels -Pr $pr -Reviewer $Reviewer -Passed $true -Commit $head
     Update-PipelineStatus -Pr $pr -Reviewer $Reviewer -Status 'overridden' -Next 'override approved by maintainer'
-    Write-GithubOutput @{ blocking = 'false'; overridden = 'true'; review_state = 'OVERRIDDEN'; blocking_count = 0 }
+    Write-GithubOutput @{ blocking = 'false'; overridden = 'true'; review_state = 'OVERRIDDEN'; blocking_count = 0; evaluated_sha = $head }
     exit 0
+}
+
+# The review is only valid for the head it was made on. A push during the wait
+# must not inherit a pass, and the evaluated SHA travels with the verdict so a
+# later consumer can reject it if the head moves again.
+$current = Get-PrInfo -Pr $pr
+if ($current.headRefOid -ne $head) {
+    Set-ReviewerLabels -Pr $pr -Reviewer $Reviewer -Passed $false
+    Update-PipelineStatus -Pr $pr -Reviewer $Reviewer -Status 'failed' -Next 'head moved during review - re-run this reviewer'
+    Write-GithubOutput @{
+        blocking        = 'true'
+        review_state    = 'STALE'
+        evaluated_sha   = $head
+        same_repository = (-not $info.isCrossRepository).ToString().ToLowerInvariant()
+    }
+    Write-GithubSummary "### $Reviewer review`n`nThe head moved from ``$head`` to ``$($current.headRefOid)`` while waiting, so the review of ``$head`` was rejected. Re-run this reviewer on the new head."
+    exit 1
 }
 
 $evaluation = Get-ReviewEvaluation -Pr $pr -Reviewer $Reviewer -HeadSha $head -BlockingPolicy $BlockingPolicy
@@ -64,6 +81,7 @@ Write-GithubOutput @{
     review_url      = $evaluation.ReviewUrl
     approved        = $evaluation.Approved.ToString().ToLowerInvariant()
     same_repository = (-not $info.isCrossRepository).ToString().ToLowerInvariant()
+    evaluated_sha   = $head
 }
 
 if ($info.isCrossRepository -and $evaluation.Blocking) {
