@@ -46,7 +46,7 @@ function topPullRequests(result, count = 5) {
 function findingRows(result) {
   return toArray(result.findings?.byAgent).map((agent) => [
     agent.label,
-    agent.kind === 'human' ? 'Human' : 'AI',
+    sourceKindLabel(agent.kind),
     agent.findings,
     agent.accepted,
     agent.rejected,
@@ -56,6 +56,17 @@ function findingRows(result) {
     money(agent.defectValue, result.costs?.currency),
     agent.meanConfidence,
   ]);
+}
+
+const SOURCE_KIND_LABELS = Object.freeze({
+  human: 'Human',
+  ai: 'AI',
+  automation: 'Automation',
+  unknown: 'Unknown',
+});
+
+function sourceKindLabel(kind) {
+  return SOURCE_KIND_LABELS[kind] ?? 'Unknown';
 }
 
 function categoryRows(result) {
@@ -270,7 +281,7 @@ export function renderEngineering(result) {
         ['Rejection rate', formatPercent(result.pullRequestStats?.rejectionRate)],
         ['Median review cycles', result.pullRequestStats?.medianReviewCycles ?? 0],
         ['Median discussion comments', result.pullRequestStats?.medianDiscussionComments ?? 0],
-        ['Median lead time', formatHours(result.pullRequestStats?.medianLeadTimeHours)],
+        ['Median lead time', result.pullRequestStats?.medianLeadTimeHours === null ? 'not available' : formatHours(result.pullRequestStats?.medianLeadTimeHours)],
       ],
     ),
     '',
@@ -448,7 +459,7 @@ export function renderEngineering(result) {
       id: 'delivery',
       title: '5.6 Delivery acceleration',
       formula:
-        'max(0, medianLeadTime(before) - medianLeadTime(after)) x AI-assisted merged PRs after adoption x calibrationFactor x blendedRate',
+        'max(0, medianLeadTime(before) - medianLeadTime(after)) x AI-assisted merged PRs after adoption x calibrationFactor x adoptionConfidence x blendedRate',
       extra: [
         `Adoption: ${result.estimates?.delivery?.adoptionDate ?? 'unknown'} (${result.estimates?.delivery?.adoptionBasis ?? 'n/a'}; confidence ${result.estimates?.delivery?.adoptionConfidence ?? 0}).`,
         `Lead time before ${formatHours(result.estimates?.delivery?.leadTime?.beforeHours)} vs after ${formatHours(result.estimates?.delivery?.leadTime?.afterHours)} - ${result.estimates?.delivery?.leadTime?.reason ?? ''}`,
@@ -530,7 +541,7 @@ export function renderEngineering(result) {
     '',
     '## 11. Reproducibility',
     '',
-    '- Re-running the audit with the same evidence bundle, configuration and run id produces byte-identical reports.',
+    '- Re-running the audit with the same evidence bundle, configuration, run id and fixed clock (`--now`) produces byte-identical reports; the clock also feeds repository-maturity confidence.',
     `- Evidence hash: \`${result.run?.evidenceSha256 ?? 'not recorded'}\``,
     `- Configuration hash: \`${result.run?.configHash ?? 'default'}\``,
     '',

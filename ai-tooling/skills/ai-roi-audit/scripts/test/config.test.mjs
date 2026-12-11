@@ -63,6 +63,23 @@ test('validation rejects mixed currencies instead of converting', () => {
   assert.ok(validation.errors.some((error) => error.includes('no FX conversion')));
 });
 
+test('validation accepts timestamps whose timezone offset crosses midnight', () => {
+  const offset = validateConfig(deepMerge(DEFAULT_CONFIG, { adoptionDate: '2026-01-01T00:30:00+02:00' }));
+  assert.equal(offset.valid, true, offset.errors.join('\n'));
+
+  const utc = validateConfig(deepMerge(DEFAULT_CONFIG, { since: '2025-12-31T22:30:00Z' }));
+  assert.equal(utc.valid, true, utc.errors.join('\n'));
+});
+
+test('validation still rejects impossible calendar dates', () => {
+  const february30 = validateConfig(deepMerge(DEFAULT_CONFIG, { adoptionDate: '2026-02-30' }));
+  assert.equal(february30.valid, false);
+  assert.ok(february30.errors.some((error) => error.includes('adoptionDate')));
+
+  const month13 = validateConfig(deepMerge(DEFAULT_CONFIG, { since: '2026-13-01' }));
+  assert.equal(month13.valid, false);
+});
+
 test('loadConfig throws on malformed JSON', () => {
   const root = path.resolve(here, '../../examples');
   assert.throws(() => loadConfig('does-not-exist.json', { root }), /cannot read configuration/);

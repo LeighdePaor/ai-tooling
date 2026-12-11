@@ -20,9 +20,17 @@ function normaliseWeights(weights, defaults) {
   for (const key of Object.keys(defaults)) {
     if (weights?.[key] !== undefined && weights?.[key] !== null) merged[key] = Number(weights[key]) || 0;
   }
-  const total = Object.values(merged).reduce((sumValue, value) => sumValue + (Number(value) || 0), 0);
-  if (total <= 0) return defaults;
-  return Object.fromEntries(Object.entries(merged).map(([key, value]) => [key, (Number(value) || 0) / total]));
+  const entries = Object.entries(merged).map(([key, value]) => [
+    key,
+    Number.isFinite(Number(value)) ? Number(value) : 0,
+  ]);
+  // Scale by the largest weight before summing: five weights of 1e308 would
+  // otherwise overflow to Infinity and normalise every factor to zero.
+  const largest = entries.reduce((max, [, value]) => Math.max(max, value), 0);
+  if (!(largest > 0)) return defaults;
+  const scaledTotal = entries.reduce((total, [, value]) => total + value / largest, 0);
+  if (!(scaledTotal > 0)) return defaults;
+  return Object.fromEntries(entries.map(([key, value]) => [key, value / largest / scaledTotal]));
 }
 
 function prFiles(pr) {
