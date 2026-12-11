@@ -63,11 +63,11 @@ export function validate(schema, value, path = '$') {
     }
     const properties = schema.properties ?? {};
     for (const [name, child] of Object.entries(value)) {
-      if (properties[name] !== undefined) {
+      if (Object.prototype.hasOwnProperty.call(properties, name)) {
         errors.push(...validate(properties[name], child, `${path}.${name}`));
       } else if (schema.additionalProperties === false) {
         errors.push(`${path}: unexpected property "${name}"`);
-      } else if (typeof schema.additionalProperties === 'object') {
+      } else if (typeOf(schema.additionalProperties) === 'object') {
         errors.push(...validate(schema.additionalProperties, child, `${path}.${name}`));
       }
     }
