@@ -82,12 +82,19 @@ if ($evaluation.Blocking) {
     exit 1
 }
 
-# Publish a pass only for the head the review evaluated: a push during the
-# wait must not inherit a pass for an older commit.
+# Publish a pass only for a head that was actually reviewed: a push during
+# the wait must not inherit a pass for an older commit, and a PENDING head
+# (no completed review) must never pass on the severity policy alone.
 $current = Get-PrInfo -Pr $pr
 if ($current.headRefOid -ne $info.headRefOid) {
     Set-ReviewerLabels -Pr $pr -Reviewer $Reviewer -Passed $false
     Update-PipelineStatus -Pr $pr -Reviewer $Reviewer -Status 'failed' -Attempt $attempt -Next 'head moved during review - re-run this reviewer'
+    Complete-Stage -Blocking $true -Exhausted $false -Attempt $attempt -State $evaluation.ReviewState
+    exit 1
+}
+if ($evaluation.ReviewState -eq 'PENDING') {
+    Set-ReviewerLabels -Pr $pr -Reviewer $Reviewer -Passed $false
+    Update-PipelineStatus -Pr $pr -Reviewer $Reviewer -Status 'failed' -Attempt $attempt -Next 'no completed review for the current head - re-run this reviewer'
     Complete-Stage -Blocking $true -Exhausted $false -Attempt $attempt -State $evaluation.ReviewState
     exit 1
 }
