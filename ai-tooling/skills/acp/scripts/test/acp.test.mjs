@@ -65,6 +65,22 @@ test('the validator rejects an unsupported schema keyword', () => {
   assert.throws(() => validate({ oneOf: [] }, {}), /unsupported schema keyword "oneOf"/);
 });
 
+test('an inherited property name does not bypass additionalProperties: false', () => {
+  const errors = validate(
+    { type: 'object', properties: { id: { type: 'string' } }, additionalProperties: false },
+    { id: 'x', constructor: 'y' },
+  );
+  assert.ok(errors.some((error) => /unexpected property "constructor"/.test(error)), errors.join('; '));
+});
+
+test('additionalProperties: null is treated as absent', () => {
+  const errors = validate(
+    { type: 'object', properties: { id: { type: 'string' } }, additionalProperties: null },
+    { id: 'x', extra: 1 },
+  );
+  assert.deepEqual(errors, []);
+});
+
 test('TSK maps to SendMessage with a data part and context', () => {
   const mapped = toA2A(example('request.json'));
   assert.equal(mapped.operation, 'SendMessage');
