@@ -169,12 +169,11 @@ test('a TSK follow-up carries the task id and reverse-maps to the task', () => {
   };
   const mapped = toA2A(followUp);
   assert.equal(mapped.params.message.taskId, 'tsk-1');
-  assert.notEqual(mapped.params.message.messageId, 'msg-2');
-  assert.ok(mapped.params.message.messageId.length > 0);
+  assert.equal(mapped.params.message.messageId, 'msg-2');
 
   const back = toAcp(mapped);
   assert.equal(back.hdr.typ, 'TSK');
-  assert.equal(back.hdr.id, 'tsk-1');
+  assert.equal(back.hdr.id, 'msg-2');
   assert.equal(back.hdr.task, 'tsk-1');
 });
 
