@@ -221,6 +221,22 @@ function indexCommitsByPr(commits) {
   return index;
 }
 
+function normalisePathReference(value) {
+  return asString(value).replace(/\\/g, '/').replace(/^\.\//, '');
+}
+
+function referencesCompletePath(body, target) {
+  const wanted = normalisePathReference(target);
+  if (!wanted) return false;
+  const tokens = asString(body).match(/[^\s`'"()<>[\],;]+/g) ?? [];
+  return tokens.some((token) => {
+    const reference = normalisePathReference(token)
+      .replace(/:\d+(?::\d+)?$/, '')
+      .replace(/[.:]+$/, '');
+    return reference === wanted;
+  });
+}
+
 export function findLinkedDefects(issues, finding) {
   const bugIssues = toArray(issues).filter(
     (issue) =>
@@ -231,7 +247,9 @@ export function findLinkedDefects(issues, finding) {
   return bugIssues.filter((issue) => {
     const body = `${asString(issue.title)} ${asString(issue.body)}`;
     if (prReference.test(body)) return true;
-    if (finding.path && body.includes(finding.path)) return true;
+    // Only a complete path reference links the defect: a mention of
+    // test/src/a.ts must not boost a finding on src/a.ts.
+    if (finding.path && referencesCompletePath(body, finding.path)) return true;
     return false;
   });
 }
@@ -616,7 +634,12 @@ function estimateDelivery(bundle, pullRequests, attributionByNumber, adoption, c
     reason = 'delivery model disabled in configuration';
   } else if (!adoptionDate) {
     reason = 'no adoption date could be configured or inferred';
-  } else if (before.length < minSample || after.length < minSample) {
+  } else if (
+    medianBefore === null ||
+    medianAfter === null ||
+    before.length < minSample ||
+    after.length < minSample
+  ) {
     reason = `insufficient samples (${before.length} before, ${after.length} after; minimum ${minSample} each)`;
   } else {
     reduction = Math.max(0, medianBefore - medianAfter);
@@ -927,7 +950,12 @@ export function runAudit({ bundle, config, now = new Date(), runId, configPath =
   const confidence = computeConfidence(bundle, attribution, config, { adoptionDate: adoption.date, now });
   const estimateConfidences = computeEstimateConfidences(confidence, {
     hasReviews: reviews.length > 0 || reviewComments.length > 0,
-    hasFiles: pullRequests.some((pr) => filePaths(pr).length > 0),
+    // Testing and documentation only consume files from coding-attributed
+    // PRs; an unrelated human PR with files must not mask missing data.
+    hasFiles: pullRequests.some((pr) => {
+      const attribution = attributionByNumber.get(pr.number);
+      return (attribution?.codingConfidence ?? 0) > 0 && filePaths(pr).length > 0;
+    }),
     hasDeliverySamples:
       delivery.leadTime.beforeSamples >= Number(config.deliveryModel.minSampleSize) &&
       delivery.leadTime.afterSamples >= Number(config.deliveryModel.minSampleSize),

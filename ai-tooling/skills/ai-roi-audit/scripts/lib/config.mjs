@@ -153,14 +153,19 @@ function isIsoDateString(value) {
   const date = new Date(value);
   if (Number.isNaN(date.getTime())) return false;
   // Date parsing silently normalises impossible dates (2026-02-30 -> March 2),
-  // so compare the calendar fields when the value starts with a full date.
-  const match = value.match(/^(\d{4})-(\d{2})-(\d{2})/);
+  // so validate the written calendar date itself. Comparing it to the parsed
+  // UTC date would reject valid timestamps whose offset crosses midnight.
+  const match = value.match(/^(\d{4})-(\d{2})-(\d{2})(?:$|[T\s])/);
   if (!match) return true;
-  const [, year, month, day] = match.map(Number);
+  const year = Number(match[1]);
+  const month = Number(match[2]);
+  const day = Number(match[3]);
+  const calendar = new Date(0);
+  calendar.setUTCFullYear(year, month - 1, day);
   return (
-    date.getUTCFullYear() === year &&
-    date.getUTCMonth() + 1 === month &&
-    date.getUTCDate() === day
+    calendar.getUTCFullYear() === year &&
+    calendar.getUTCMonth() + 1 === month &&
+    calendar.getUTCDate() === day
   );
 }
 

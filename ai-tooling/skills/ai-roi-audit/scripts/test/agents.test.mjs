@@ -126,6 +126,25 @@ test('maintainer role is assigned only after the merge threshold', () => {
   assert.equal(identifyHumanRoles(bundleFor(3)).summary.maintainers, 1);
 });
 
+test('release PR approvals count as release oversight without a release record', () => {
+  const roles = identifyHumanRoles({
+    pullRequests: [
+      { number: 1, title: 'Release v2.0', headRefName: 'release/2.0' },
+      { number: 2, title: 'Fix parser bug' },
+    ],
+    reviews: [
+      { pullRequestNumber: 1, author: { login: 'rel-lead' }, state: 'APPROVED', body: 'Ship it.' },
+      { pullRequestNumber: 2, author: { login: 'code-reviewer' }, state: 'APPROVED', body: 'Looks good.' },
+    ],
+    releases: [],
+  });
+  assert.equal(roles.summary.releaseApprovers, 1, 'only the release PR approval counts');
+  const release = roles.people.find((person) => person.login === 'rel-lead');
+  assert.ok(release.roles.includes('release-approver'));
+  const ordinary = roles.people.find((person) => person.login === 'code-reviewer');
+  assert.ok(!ordinary.roles.includes('release-approver'));
+});
+
 test('emails are used for matching but never returned', () => {
   const secretish = 'person@example.invalid';
   const result = classifyIdentity(
