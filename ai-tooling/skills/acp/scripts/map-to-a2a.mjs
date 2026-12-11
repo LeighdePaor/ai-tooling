@@ -214,8 +214,6 @@ function inferOperation(a2a) {
   if (a2a.state) return 'TaskState';
   // A2A Message: messageId + role + parts.
   if (a2a.messageId && a2a.role) return 'SendMessage';
-  // A2A Task: id + status.
-  if (a2a.id && isObject(a2a.status)) return 'Task';
   if (a2a.id) return 'CancelTask';
   throw new Error('cannot infer the A2A operation');
 }
