@@ -395,6 +395,8 @@ export function medianLeadTimeHours(pullRequests) {
       return created && merged ? (merged.getTime() - created.getTime()) / 3_600_000 : null;
     })
     .filter((value) => value !== null && Number.isFinite(value) && value >= 0);
+  // No valid sample means the lead time is unavailable, not a measured zero.
+  if (values.length === 0) return null;
   return round(median(values), 2);
 }
 
