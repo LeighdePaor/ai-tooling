@@ -13,7 +13,8 @@
       "required": ["id", "frm", "to", "typ", "ts"],
       "additionalProperties": false,
       "properties": {
-        "id": { "type": "string", "minLength": 1, "description": "Task or message id (A2A Task.id / Message.taskId)" },
+        "id": { "type": "string", "minLength": 1, "description": "Task or message id (A2A Task.id / Message.messageId)" },
+        "task": { "type": "string", "minLength": 1, "description": "Existing task id for a follow-up message (A2A Message.taskId)" },
         "frm": { "type": "string", "minLength": 1, "description": "Sender agent id" },
         "to": { "type": "string", "minLength": 1, "description": "Recipient agent id or A2A tenant" },
         "typ": {

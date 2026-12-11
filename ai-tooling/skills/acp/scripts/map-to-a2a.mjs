@@ -1,5 +1,6 @@
 // Map ACP/1 messages to A2A JSON and back.
 // Usage: node scripts/map-to-a2a.mjs <to-a2a|to-acp> <file>
+import { randomUUID } from 'node:crypto';
 import { readFileSync } from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -32,6 +33,9 @@ const ERROR_CODE = {
   VersionNotSupportedError: { jsonrpc: -32009, http: 400 },
 };
 
+const isObject = (value) => value !== null && typeof value === 'object' && !Array.isArray(value);
+const isEmptyObject = (value) => isObject(value) && Object.keys(value).length === 0;
+
 function metadataFor(header) {
   const metadata = {};
   if (header.ver) metadata['a2a-version'] = header.ver;
@@ -47,11 +51,13 @@ export function toA2A(message) {
   const metadata = metadataFor(hdr);
 
   if (operation === 'SendMessage') {
+    const followUp = typeof hdr.task === 'string' && hdr.task.length > 0;
     const messageObject = {
-      messageId: hdr.id,
+      messageId: followUp ? randomUUID() : hdr.id,
       role: 'ROLE_USER',
       parts: [{ data: pay }],
     };
+    if (followUp) messageObject.taskId = hdr.task;
     if (hdr.ctx) messageObject.contextId = hdr.ctx;
     if (hdr.ref) messageObject.referenceTaskIds = hdr.ref;
     if (metadata) messageObject.metadata = metadata;
@@ -61,8 +67,11 @@ export function toA2A(message) {
 
   if (operation === 'TaskStatusUpdateEvent') {
     const status = { state: val.st ?? 'TASK_STATE_WORKING' };
-    if (val.sum || pay) {
-      status.message = { messageId: `${hdr.id}-sts`, role: 'ROLE_AGENT', parts: [{ text: val.sum ?? JSON.stringify(pay) }] };
+    const parts = [];
+    if (val.sum) parts.push({ text: val.sum });
+    if (!isEmptyObject(pay)) parts.push({ data: pay });
+    if (parts.length > 0) {
+      status.message = { messageId: `${hdr.id}-sts`, role: 'ROLE_AGENT', parts };
     }
     const event = { taskId: hdr.id, contextId: hdr.ctx ?? '', status, final: ['TASK_STATE_COMPLETED', 'TASK_STATE_FAILED', 'TASK_STATE_CANCELED', 'TASK_STATE_REJECTED'].includes(status.state) };
     if (metadata) event.metadata = metadata;
@@ -99,25 +108,78 @@ export function toA2A(message) {
   };
 }
 
+// A2A Part -> ACP content. Data parts merge into `data`; text parts are joined
+// into `text`, so no supported content is dropped.
+function partsToPayload(parts) {
+  if (parts === undefined) return { data: {} };
+  if (!Array.isArray(parts)) throw new Error('A2A parts must be an array');
+  const data = {};
+  const texts = [];
+  for (const part of parts) {
+    if (!isObject(part)) throw new Error('unsupported A2A part: expected an object');
+    if (part.data !== undefined) {
+      if (!isObject(part.data)) throw new Error('unsupported A2A data part: data must be an object');
+      Object.assign(data, part.data);
+    } else if (typeof part.text === 'string') {
+      texts.push(part.text);
+    } else {
+      throw new Error(`unsupported A2A part: ${Object.keys(part).join(', ') || 'empty'}`);
+    }
+  }
+  return { data, text: texts.length > 0 ? texts.join('\n') : undefined };
+}
+
+const withText = (data, text) => (text === undefined ? data : { ...data, text });
+
 export function toAcp(a2a, defaults = {}) {
-  const operation = a2a.operation ?? inferOperation(a2a);
-  const params = a2a.params ?? a2a;
+  if (!isObject(a2a)) throw new Error('not an A2A message or task');
+  // Resolve params first: an envelope may omit the operation, and a raw Task
+  // carries its status outside params.
+  const params = isObject(a2a.params) ? a2a.params : a2a;
+  const operation = a2a.operation ?? inferOperation(params);
   const frm = defaults.frm ?? 'agent';
   const base = (typ, hdr, extra = {}) => ({
     acp: '1.0',
-    hdr: { id: hdr.id, frm, to: defaults.to ?? 'peer', typ, ts: hdr.ts ?? '1970-01-01T00:00:00Z', ...(hdr.ctx ? { ctx: hdr.ctx } : {}), ...(hdr.ref ? { ref: hdr.ref } : {}) },
+    hdr: {
+      id: hdr.id,
+      frm,
+      to: defaults.to ?? 'peer',
+      typ,
+      ts: hdr.ts ?? '1970-01-01T00:00:00Z',
+      ...(hdr.task ? { task: hdr.task } : {}),
+      ...(hdr.ctx ? { ctx: hdr.ctx } : {}),
+      ...(hdr.ref ? { ref: hdr.ref } : {}),
+    },
+    pay: {},
     ...extra,
   });
 
   if (operation === 'SendMessage') {
-    const message = params.message ?? params;
-    return base('TSK', { id: message.messageId ?? message.taskId, ctx: message.contextId, ref: message.referenceTaskIds }, { pay: message.parts?.[0]?.data ?? {} });
+    const message = isObject(params.message) ? params.message : params;
+    const { data, text } = partsToPayload(message.parts);
+    return base(
+      'TSK',
+      {
+        id: message.messageId ?? message.taskId,
+        task: message.taskId,
+        ctx: message.contextId,
+        ref: message.referenceTaskIds,
+      },
+      { pay: withText(data, text) },
+    );
   }
   if (operation === 'TaskStatusUpdateEvent') {
-    return base('STS', { id: params.taskId, ctx: params.contextId }, { val: { st: params.status?.state, sum: params.status?.message?.parts?.[0]?.text ?? '' } });
+    const status = isObject(params.status) ? params.status : {};
+    const { data, text } = partsToPayload(status.message?.parts);
+    const val = {};
+    if (status.state) val.st = status.state;
+    if (text !== undefined) val.sum = text;
+    // Text parts are the status summary; only structured parts belong in pay.
+    return base('STS', { id: params.taskId, ctx: params.contextId }, { pay: data, ...(Object.keys(val).length > 0 ? { val } : {}) });
   }
   if (operation === 'TaskArtifactUpdateEvent') {
-    const val = params.artifact?.parts?.[0]?.data ?? {};
+    const { data, text } = partsToPayload(params.artifact?.parts);
+    const val = text === undefined ? data : { ...data, sum: text };
     return base('ART', { id: params.taskId, ctx: params.contextId }, { pay: { append: params.append ?? false, lastChunk: params.lastChunk ?? false }, val });
   }
   if (operation === 'CancelTask') {
@@ -130,15 +192,28 @@ export function toAcp(a2a, defaults = {}) {
   if (operation === 'Error') {
     return base('ERR', { id: params.id }, { val: { err: params.error?.name, sum: params.error?.message } });
   }
+  if (operation === 'Task') {
+    const state = params.status?.state;
+    const typ = state === 'TASK_STATE_AUTH_REQUIRED' ? 'AUT' : state === 'TASK_STATE_INPUT_REQUIRED' ? 'INP' : 'STS';
+    const { data, text } = partsToPayload(params.status?.message?.parts);
+    const val = {};
+    if (state) val.st = state;
+    if (text !== undefined) val.sum = text;
+    return base(typ, { id: params.id, ctx: params.contextId }, { pay: data, ...(Object.keys(val).length > 0 ? { val } : {}) });
+  }
   throw new Error(`unsupported A2A operation "${operation}"`);
 }
 
 function inferOperation(a2a) {
+  if (a2a.operation) return a2a.operation;
   if (a2a.message) return 'SendMessage';
+  if (isObject(a2a.status) && a2a.id) return 'Task';
   if (a2a.status) return 'TaskStatusUpdateEvent';
   if (a2a.artifact) return 'TaskArtifactUpdateEvent';
   if (a2a.error) return 'Error';
   if (a2a.state) return 'TaskState';
+  // A2A Message: messageId + role + parts.
+  if (a2a.messageId && a2a.role) return 'SendMessage';
   if (a2a.id) return 'CancelTask';
   throw new Error('cannot infer the A2A operation');
 }
