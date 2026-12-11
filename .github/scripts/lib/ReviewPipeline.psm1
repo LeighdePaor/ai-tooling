@@ -68,14 +68,17 @@ function Confirm-Label {
 function Add-PrLabel {
     param([int]$Pr, [string]$Name)
     Confirm-Label -Name $Name
-    # Surface failures: a silently missing pass label makes finalize reject a
-    # reviewed commit, and a silently missing review label hides a regression.
-    Invoke-Gh -Quiet -Arguments @('pr', 'edit', "$Pr", '--add-label', $Name)
+    # Read-only tokens (fork runs) cannot write labels: warn instead of
+    # failing, but never hide it - finalize fails closed when a pass label is
+    # missing.
+    Invoke-Gh -AllowFailure -Quiet -Arguments @('pr', 'edit', "$Pr", '--add-label', $Name)
+    if ($LASTEXITCODE -ne 0) { Write-Warning "Could not add label '$Name' to PR #$Pr (the token may be read-only)." }
 }
 
 function Remove-PrLabel {
     param([int]$Pr, [string]$Name)
-    Invoke-Gh -Quiet -Arguments @('pr', 'edit', "$Pr", '--remove-label', $Name)
+    Invoke-Gh -AllowFailure -Quiet -Arguments @('pr', 'edit', "$Pr", '--remove-label', $Name)
+    if ($LASTEXITCODE -ne 0) { Write-Warning "Could not remove label '$Name' from PR #$Pr (the token may be read-only)." }
 }
 
 function Get-ShortCommit {
