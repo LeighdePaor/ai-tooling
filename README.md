@@ -450,7 +450,9 @@ Greptile then CodeRabbit; production branches (`prod` by default) run Gemini the
 reviewer blocks on critical, high or unclassified findings, and a remediation loop lets a coding
 agent fix them (at most 3 attempts). When every reviewer passes, the existing
 [`review-feedback-loop`](ai-tooling/skills/review-feedback-loop/SKILL.md) skill harvests durable
-lessons before the PR is labelled `ready-for-merge`.
+lessons before the PR is labelled `ready-for-merge`. If the harvesting agent fails, the run is
+recorded with a warning and the lessons PR is skipped - finalization can still mark the PR ready,
+so review the feedback-loop artifacts when a run reports a failure.
 
 ```mermaid
 flowchart LR

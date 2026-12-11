@@ -240,7 +240,9 @@ Rationale
 
 Example
 
-- `comments.filter((entry) => parseDate(entry.createdAt) > parseDate(comment.createdAt))`.
+- Exclude the finding by identity and keep thread order:
+  `comments.slice(1).filter((entry) => entry.id !== comment.id)`. A timestamp filter drops replies
+  with an equal or missing timestamp.
 
 Confidence
 
@@ -399,7 +401,8 @@ Rationale
 
 Example
 
-- `node --test ai-tooling/skills/ai-roi-audit/scripts/test/*.test.mjs`.
+- `node --test ai-tooling/skills/ai-roi-audit/scripts/test` (a directory argument works in
+  PowerShell and POSIX shells; Node 20 does not expand the `*.test.mjs` glob itself).
 
 Confidence
 
@@ -531,8 +534,8 @@ Rationale
 
 Example
 
-- Reference the lessons from `instructions.md` and `agents/implementer.md` rather than only from
-  the harvesting skill.
+- Reference the lessons from `ai-tooling/instructions.md` and `ai-tooling/agents/implementer.md`
+  rather than only from the harvesting skill.
 
 Confidence
 
@@ -559,7 +562,7 @@ Rationale
 
 Example
 
-- Frontmatter plus rows in `instructions.md` and `docs/README.md`.
+- Frontmatter plus rows in `ai-tooling/instructions.md` and `ai-tooling/docs/README.md`.
 
 Confidence
 

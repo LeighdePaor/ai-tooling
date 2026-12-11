@@ -528,7 +528,9 @@ test('collector never issues a mutating gh command', async () => {
     includeReviewThreads: false,
   });
 
-  const mutating = /^(?:pr (?:create|merge|close|edit|review|comment)|issue (?:create|close|edit|comment)|release (?:create|delete|edit)|run (?:cancel|rerun|delete)|repo (?:create|delete|edit|fork)|workflow (?:run|disable|enable))$/;
+  // Match the command prefix, not the whole argument string: extra flags such as
+  // `--repo owner/name --body text` must not hide a mutating command.
+  const mutating = /^(?:pr (?:create|merge|close|edit|review|comment)\b|issue (?:create|close|edit|comment)\b|release (?:create|delete|edit)\b|run (?:cancel|rerun|delete)\b|repo (?:create|delete|edit|fork)\b|workflow (?:run|disable|enable)\b)/;
   for (const [command, ...args] of calls) {
     if (command !== 'gh') continue;
     assert.ok(!mutating.test(args.join(' ')), `mutating gh command: gh ${args.join(' ')}`);

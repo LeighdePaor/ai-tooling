@@ -70,6 +70,27 @@ test('no attribution produces the lowest cap', () => {
   assert.ok(confidence.score <= config.confidence.caps.noPullRequests);
 });
 
+test('human-only activity applies the no-attribution cap independently', () => {
+  const humanOnly = {
+    ...bundle,
+    pullRequests: [
+      { number: 5, author: { login: 'octo-dev', type: 'User' }, files: [{ path: 'src/a.ts' }], changedFiles: 1 },
+    ],
+    reviews: [],
+    reviewComments: [],
+    commits: [{ sha: 'c1', author: { login: 'octo-dev', type: 'User' }, message: 'refactor parser' }],
+  };
+  const attribution = attributeRepository(humanOnly);
+  const confidence = computeConfidence(humanOnly, attribution, config, {
+    now: new Date('2026-06-30T12:00:00Z'),
+  });
+  assert.ok(
+    confidence.capsApplied.some((cap) => /no AI-agent attribution/.test(cap.reason)),
+    'the no-attribution cap must be reported for human-only evidence',
+  );
+  assert.ok(confidence.score <= config.confidence.caps.noAttribution);
+});
+
 test('per-estimate confidence drops when review and file data are missing', () => {
   const attribution = attributeRepository(bundle);
   const confidence = computeConfidence(bundle, attribution, config, {
