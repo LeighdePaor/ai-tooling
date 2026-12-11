@@ -1,0 +1,67 @@
+PRRT_kwDOWF5Lcs7CAb7P	Keep incidental Cline mentions out of coding attribution.
+PRRT_kwDOWF5Lcs7CCUXx	Count a co-author trailer as one confidence signal.
+PRRT_kwDOWF5Lcs7B_vNb	Check all co-author trailers for each agent.
+PRRT_kwDOWF5Lcs7B_vNk	Retain explicit AI assistance claims in human-authored PRs.
+PRRT_kwDOWF5Lcs7CAb7Y	Do not infer AI review from a tool mention in a human review.
+PRRT_kwDOWF5Lcs7CAb7l	Connect workflow evidence to attribution, or stop reporting it as a source.
+PRRT_kwDOWF5Lcs7CCUX6	Do not infer bot status from an explicitly human account's login.
+PRRT_kwDOWF5Lcs7CCUYD	Sensitive Data Exposure
+PRRT_kwDOWF5Lcs7CCUYN	Append evidence without copying the accumulated array.
+PRRT_kwDOWF5Lcs7B_vNs	Keep suspected AI identities out of `botReviewers`.
+PRRT_kwDOWF5Lcs7B_vNy	Do not count weak identity guesses as AI commits.
+PRRT_kwDOWF5Lcs7B_vN4	Use account type when excluding bots from human roles.
+PRRT_kwDOWF5Lcs7B_vN6	Count the person who merged the PR.
+PRRT_kwDOWF5Lcs7CCUYY	Count approvers in the human reviewer total.
+PRRT_kwDOWF5Lcs7CAb70	Keep CODEOWNERS teams out of human headcounts.
+PRRT_kwDOWF5Lcs7B_xXP	Do not consume `--dry-run` as a missing path operand.
+PRRT_kwDOWF5Lcs7B_vMz	Validate `--since` before collecting evidence.
+PRRT_kwDOWF5Lcs7CCUXT	Require a positive integer for `--max-prs`.
+PRRT_kwDOWF5Lcs7B_xXY	Preserve history when the existing file cannot be read.
+PRRT_kwDOWF5Lcs7B_vOE	Match the exact repository-relative path.
+PRRT_kwDOWF5Lcs7CAb76	Use the latest decisive reply when a thread reverses an earlier decision.
+PRRT_kwDOWF5Lcs7CCUYk	Do not let a reviewer confirm its own finding.
+PRRT_kwDOWF5Lcs7CAb8G	Preserve the `IT` suffix boundary when identifying tests.
+PRRT_kwDOWF5Lcs7B_vON	Exclude API implementation files from documentation credit.
+PRRT_kwDOWF5Lcs7B_vOU	Reject invalid dates before calculating lead time.
+PRRT_kwDOWF5Lcs7CAb6z	Collect file status before assigning `modified`.
+PRRT_kwDOWF5Lcs7CCUXe	Sensitive Data Exposure
+PRRT_kwDOWF5Lcs7B_vM6	Preserve GitHub commit bodies for attribution.
+PRRT_kwDOWF5Lcs7CAb69	Preserve attribution independently of truncated messages.
+PRRT_kwDOWF5Lcs7CAb7C	Handle pagination inside each selected PR.
+PRRT_kwDOWF5Lcs7CAb7I	Do not value historical work solely because `updatedAt` changed.
+PRRT_kwDOWF5Lcs7B_vNF	Collect review threads for the complete selected PR set.
+PRRT_kwDOWF5Lcs7B_vNI	Exclude unverified local commits from an explicit remote audit.
+PRRT_kwDOWF5Lcs7B_vNQ	Exclude mismatched local metadata as well as commits.
+PRRT_kwDOWF5Lcs7B_vNU	Link squash-merge commits before applying fallback credit.
+PRRT_kwDOWF5Lcs7CCUXq	Use comment identity when removing duplicate representations.
+PRRT_kwDOWF5Lcs7B_vOa	Normalize only the five scored confidence factors.
+PRRT_kwDOWF5Lcs7CAb8S	Count-only PRs receive per-file completeness credit.
+PRRT_kwDOWF5Lcs7B_vOh	Count actionable PR conversation findings as review evidence.
+PRRT_kwDOWF5Lcs7B_vOn	Keep the published score below fractional caps.
+PRRT_kwDOWF5Lcs7B_vOt	Validate date types and calendar dates before accepting them.
+PRRT_kwDOWF5Lcs7CCUYs	Reject a non-object documentation rate map.
+PRRT_kwDOWF5Lcs7CAb8k	Reject a non-object `confidence.caps` value.
+PRRT_kwDOWF5Lcs7B_vO0	Do not silently replace an explicit cost window.
+PRRT_kwDOWF5Lcs7B_vO8	Preserve a configured zero cost.
+PRRT_kwDOWF5Lcs7CCUY9	Keep the reported file count when the file list is partial.
+PRRT_kwDOWF5Lcs7B_vPH	Honor a configured severity multiplier of zero.
+PRRT_kwDOWF5Lcs7CCUZF	Keep unidentified reviewers out of the human benchmark.
+PRRT_kwDOWF5Lcs7CAb8p	Do not grant AI credit to unclassified automation.
+PRRT_kwDOWF5Lcs7B_vPL	Associate a finding with its own review thread.
+PRRT_kwDOWF5Lcs7B_vPV	Do not use undated commits as proof of a later fix.
+PRRT_kwDOWF5Lcs7CAb8y	Preserve the PR link when offline evidence uses `pr`.
+PRRT_kwDOWF5Lcs7B_vPf	Count actionable findings in short review bodies.
+PRRT_kwDOWF5Lcs7CAb83	Count the findings in a review body separately.
+PRRT_kwDOWF5Lcs7CAb9A	Index commits by PR before enriching findings.
+PRRT_kwDOWF5Lcs7CCUZN	Apply fixture and mock rates before the general test-directory rule.
+PRRT_kwDOWF5Lcs7CAb9J	Round documentation totals after summing them.
+PRRT_kwDOWF5Lcs7CCUZW	Use the same PR link for attribution and commit fallback.
+PRRT_kwDOWF5Lcs7B_vPq	Use the same valid samples for delivery gating, medians, and credit.
+PRRT_kwDOWF5Lcs7CCUZd	Report when median lead time increased or stayed the same.
+PRRT_kwDOWF5Lcs7CAb9S	Skip incident durations with an invalid timestamp.
+PRRT_kwDOWF5Lcs7CAb9Z	Exclude pending deployments from the change failure rate.
+PRRT_kwDOWF5Lcs7B_vP2	Report the mean recovery time or label the metric as a median.
+PRRT_kwDOWF5Lcs7CAb9n	Use the selected audit window for tool cost.
+PRRT_kwDOWF5Lcs7CCUZl	Mark delivery confidence unavailable when the model is disabled.
+PRRT_kwDOWF5Lcs7CAb9w	Verify that the evidence digest matches the evidence used.
+PRRT_kwDOWF5Lcs7B_vP9	Prevent generated run IDs from overwriting another run's reports.
