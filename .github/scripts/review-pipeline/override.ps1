@@ -9,9 +9,28 @@ if (-not ((Get-PrLabelNames -Pr $pr) -contains 'override:review')) {
     exit 0
 }
 
+# Bind the approval to the label event this run was queued for. A delayed run
+# for an earlier application must not approve a later one: the actor of the
+# latest override:review label event has to be this run's actor. A later
+# application by someone else therefore blocks the stale run.
+$latest = Get-LatestOverrideEvent -Pr $pr
+if ($latest -and $latest.Actor -ne $Actor) {
+    Write-GithubSummary "Override by @$Actor ignored: a newer ``override:review`` event by @$($latest.Actor) superseded this run."
+    Write-GithubOutput @{ authorized = 'false' }
+    exit 0
+}
+
 $permission = Invoke-Gh -AllowFailure -Arguments @(
     'api', "repos/$(Get-Repo)/collaborators/$Actor/permission", '--jq', '.permission'
 ) | ForEach-Object { "$_".Trim() }
+$lookupFailed = $LASTEXITCODE -ne 0
+
+if ($lookupFailed -or -not $permission) {
+    # A failed lookup is not a denial: leave the label and the PR untouched.
+    Write-GithubSummary "Could not read @$Actor's permission - override not recorded."
+    Write-GithubOutput @{ authorized = 'false' }
+    exit 1
+}
 
 if (@('admin', 'maintain', 'write') -notcontains $permission) {
     # Remove the label as well: leaving it in place would let the rejected
@@ -27,9 +46,11 @@ if (@('admin', 'maintain', 'write') -notcontains $permission) {
 }
 
 $marker = '<!-- ai-review-override-approved -->'
+$stamp = $((Get-Date).ToUniversalTime().ToString('o'))
+$cursor = if ($latest) { "$($latest.CreatedAt)|$($latest.Actor)" } else { 'unknown' }
 Invoke-Gh -Quiet -Arguments @(
     'pr', 'comment', "$pr", '--body',
-    "$marker`nOverride recorded: ``override:review`` applied by maintainer @$Actor at $((Get-Date).ToString('o')). Remaining AI review findings are waived for this pull request."
+    "$marker`nOverride recorded: ``override:review`` applied by maintainer @$Actor at $stamp for label event ``$cursor``. Remaining AI review findings are waived for this pull request."
 )
 Write-OverrideAudit -Pr $pr -Actor $Actor -Detail 'override label confirmed by maintainer'
 Add-PrLabel -Pr $pr -Name 'approved:ai'

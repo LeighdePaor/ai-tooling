@@ -66,6 +66,13 @@ Write-GithubOutput @{
     same_repository = (-not $info.isCrossRepository).ToString().ToLowerInvariant()
 }
 
+if ($info.isCrossRepository -and $evaluation.Blocking) {
+    # Remediation is skipped for forks, so keep the stage failed after the
+    # handoff instead of letting the pipeline continue to lesson harvesting.
+    Write-GithubSummary "### $Reviewer review`n`nBlocking findings on a fork PR - remediation skipped. A maintainer must apply fixes (``needs:human-remediation``)."
+    exit 1
+}
+
 $summary = @(
     "### $Reviewer review",
     '',
