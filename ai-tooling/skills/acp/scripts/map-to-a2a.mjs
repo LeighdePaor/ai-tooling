@@ -160,7 +160,7 @@ export function toAcp(a2a, defaults = {}) {
     return base(
       'TSK',
       {
-        id: message.taskId ?? message.messageId,
+        id: message.messageId ?? message.taskId,
         task: message.taskId,
         ctx: message.contextId,
         ref: message.referenceTaskIds,
