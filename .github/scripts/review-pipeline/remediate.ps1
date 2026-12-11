@@ -21,8 +21,10 @@ function Complete-Stage {
 $info = Get-PrInfo -Pr $pr
 $evaluation = Get-ReviewEvaluation -Pr $pr -Reviewer $Reviewer -HeadSha $info.headRefOid -BlockingPolicy $BlockingPolicy
 
-if (-not $evaluation.Blocking) {
-    Set-ReviewerLabels -Pr $pr -Reviewer $Reviewer -Passed $true
+# PENDING means no completed review exists for this head: never pass it on the
+# severity policy alone.
+if (-not $evaluation.Blocking -and $evaluation.ReviewState -ne 'PENDING') {
+    Set-ReviewerLabels -Pr $pr -Reviewer $Reviewer -Passed $true -Commit $info.headRefOid
     Update-PipelineStatus -Pr $pr -Reviewer $Reviewer -Status 'passed' -Blocking 0 -Attempt 0 -Next 'advance to next stage'
     Complete-Stage -Blocking $false -Exhausted $false -Attempt 0 -State $evaluation.ReviewState
     exit 0
@@ -30,7 +32,7 @@ if (-not $evaluation.Blocking) {
 
 if (Test-OverrideMarker -Pr $pr) {
     Write-OverrideAudit -Pr $pr -Actor $env:GITHUB_ACTOR -Detail "override honoured at $Reviewer remediation"
-    Set-ReviewerLabels -Pr $pr -Reviewer $Reviewer -Passed $true
+    Set-ReviewerLabels -Pr $pr -Reviewer $Reviewer -Passed $true -Commit $info.headRefOid
     Update-PipelineStatus -Pr $pr -Reviewer $Reviewer -Status 'overridden' -Attempt 0 -Next 'override approved by maintainer'
     Complete-Stage -Blocking $false -Exhausted $false -Attempt 0 -State 'OVERRIDDEN'
     exit 0
@@ -55,7 +57,7 @@ while ($attempt -lt $MaxAttempts -and $evaluation.Blocking) {
         $review = Wait-ReviewerReview -Pr $pr -Reviewer $Reviewer -HeadSha $info.headRefOid -TimeoutMinutes $TimeoutMinutes -StopOnOverride
         if (Test-OverrideMarker -Pr $pr) {
             Write-OverrideAudit -Pr $pr -Actor $env:GITHUB_ACTOR -Detail "override honoured during $Reviewer remediation wait"
-            Set-ReviewerLabels -Pr $pr -Reviewer $Reviewer -Passed $true
+            Set-ReviewerLabels -Pr $pr -Reviewer $Reviewer -Passed $true -Commit $info.headRefOid
             Update-PipelineStatus -Pr $pr -Reviewer $Reviewer -Status 'overridden' -Attempt $attempt -Next 'override approved by maintainer'
             Complete-Stage -Blocking $false -Exhausted $false -Attempt $attempt -State 'OVERRIDDEN'
             exit 0
@@ -80,6 +82,16 @@ if ($evaluation.Blocking) {
     exit 1
 }
 
-Set-ReviewerLabels -Pr $pr -Reviewer $Reviewer -Passed $true
+# Publish a pass only for the head the review evaluated: a push during the
+# wait must not inherit a pass for an older commit.
+$current = Get-PrInfo -Pr $pr
+if ($current.headRefOid -ne $info.headRefOid) {
+    Set-ReviewerLabels -Pr $pr -Reviewer $Reviewer -Passed $false
+    Update-PipelineStatus -Pr $pr -Reviewer $Reviewer -Status 'failed' -Attempt $attempt -Next 'head moved during review - re-run this reviewer'
+    Complete-Stage -Blocking $true -Exhausted $false -Attempt $attempt -State $evaluation.ReviewState
+    exit 1
+}
+
+Set-ReviewerLabels -Pr $pr -Reviewer $Reviewer -Passed $true -Commit $info.headRefOid
 Update-PipelineStatus -Pr $pr -Reviewer $Reviewer -Status 'passed' -Blocking 0 -Attempt $attempt -Next 'advance to next stage'
 Complete-Stage -Blocking $false -Exhausted $false -Attempt $attempt -State $evaluation.ReviewState

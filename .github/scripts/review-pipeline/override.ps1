@@ -4,8 +4,7 @@ param(
 Import-Module (Join-Path $PSScriptRoot '..' 'lib' 'ReviewPipeline.psm1') -Force
 
 $pr = [int]$env:PR_NUMBER
-$info = Get-PrInfo -Pr $pr
-if (-not (@($info.labels.name) -contains 'override:review')) {
+if (-not ((Get-PrLabelNames -Pr $pr) -contains 'override:review')) {
     Write-GithubSummary 'Override label is not present - nothing to record.'
     exit 0
 }
@@ -15,9 +14,12 @@ $permission = Invoke-Gh -AllowFailure -Arguments @(
 ) | ForEach-Object { "$_".Trim() }
 
 if (@('admin', 'maintain', 'write') -notcontains $permission) {
+    # Remove the label as well: leaving it in place would let the rejected
+    # actor keep trying to satisfy the override gate.
+    Remove-PrLabel -Pr $pr -Name 'override:review'
     Invoke-Gh -Quiet -Arguments @(
         'pr', 'comment', "$pr", '--body',
-        "``override:review`` was applied by @$Actor, who does not have maintainer permission (``$permission``). The override is ignored."
+        "``override:review`` was applied by @$Actor, who does not have maintainer permission (``$permission``). The override is ignored and the label has been removed."
     )
     Write-GithubSummary "Override by @$Actor rejected: permission ``$permission``."
     Write-GithubOutput @{ authorized = 'false' }

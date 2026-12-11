@@ -65,7 +65,9 @@ jobs:
 
   coderabbit:
     needs: greptile
-    if: ${{ !cancelled() && needs.greptile.result == 'success' && contains(format(',{0},', inputs.reviewers), ',coderabbit,') }}
+    # A manual single-reviewer run skips the predecessor; 'skipped' must not
+    # block the selected reviewer.
+    if: ${{ !cancelled() && (needs.greptile.result == 'success' || needs.greptile.result == 'skipped') && contains(format(',{0},', inputs.reviewers), ',coderabbit,') }}
     uses: ./.github/workflows/reviewer.yml
     with:
       pr_number: ${{ inputs.pr_number }}
@@ -88,7 +90,7 @@ jobs:
 
   copilot:
     needs: gemini
-    if: ${{ !cancelled() && needs.gemini.result == 'success' && contains(format(',{0},', inputs.reviewers), ',copilot,') }}
+    if: ${{ !cancelled() && (needs.gemini.result == 'success' || needs.gemini.result == 'skipped') && contains(format(',{0},', inputs.reviewers), ',copilot,') }}
     uses: ./.github/workflows/reviewer.yml
     with:
       pr_number: ${{ inputs.pr_number }}
