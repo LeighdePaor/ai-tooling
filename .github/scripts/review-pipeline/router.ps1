@@ -58,11 +58,14 @@ foreach ($reviewer in $reviewers) {
 } | ConvertTo-Json -Depth 5 | Out-File -FilePath (Get-PipelineStatePath) -Encoding utf8
 
 Write-GithubOutput @{
-    route          = $route
-    reviewers      = ($reviewers -join ',')
-    first_reviewer = $reviewers[0]
-    production     = $isProduction
-    base           = $base
-    head           = $info.headRefOid
+    route           = $route
+    reviewers       = ($reviewers -join ',')
+    first_reviewer  = $reviewers[0]
+    production      = $isProduction
+    base            = $base
+    head            = $info.headRefOid
+    # Resolved from the API, not from the event payload, so a manual dispatch
+    # pointing at a fork PR is classified correctly.
+    same_repository = (-not $info.isCrossRepository).ToString().ToLowerInvariant()
 }
 Write-GithubSummary ("### Review route`n`n- Branch: ``$base`` -> **$route**`n- Reviewers: " + ($reviewers -join ' -> '))
