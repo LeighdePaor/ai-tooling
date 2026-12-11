@@ -1,0 +1,17 @@
+{
+  "id": "review",
+  "role": "reviewer",
+  "skills": ["code-review", "security-review"],
+  "capabilities": ["streaming"],
+  "interfaces": [
+    {
+      "url": "https://review.example.com/a2a/v1",
+      "binding": "HTTP+JSON",
+      "version": "1.0"
+    }
+  ],
+  "mediaTypes": {
+    "in": ["text/plain", "application/json"],
+    "out": ["application/json"]
+  }
+}

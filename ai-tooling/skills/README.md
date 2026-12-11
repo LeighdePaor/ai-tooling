@@ -33,6 +33,9 @@ are read on demand, not pulled into every session.
 - **[`signin`](signin/SKILL.md)** — loads durable repository memory (`project-context.md`) and active session memory
   (the current branch's `handover.md`) from `ai-tooling/work/handover/` so an incoming agent understands the project and current session
   state in seconds, while minimising file scanning and token consumption. Read-only.
+- **[`acp`](acp/SKILL.md)** — defines ACP/1, a compact, model-agnostic agent-to-agent envelope
+  layered on the A2A protocol (v1.0.0): short-key headers, a normative ACP-to-A2A mapping, and
+  token-efficiency rules, with schemas and scripts to validate and convert messages.
 - **[`signoff`](signoff/SKILL.md)** — persists AI-to-AI session continuity under `ai-tooling/work/handover/` and stages
   it for commit, so the next developer or agent running [`signin`](signin/SKILL.md) can resume work without scanning
   the repository. Templates: [`handover.md`](../templates/handover.md),

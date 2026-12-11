@@ -61,6 +61,12 @@ what you would reach for it for. Follow a link for the full instructions.
   produced for a GitHub repository, with evidence and confidence scores. Use it when justifying AI
   tooling cost or auditing agent attribution.
 
+## Multi-agent communication
+
+- **[`acp`](ai-tooling/skills/acp/SKILL.md)** — defines and validates ACP/1, a compact
+  model-agnostic agent-to-agent envelope layered on the A2A protocol, and maps it to A2A JSON.
+  Use it when agents or frameworks must exchange tasks, updates and artifacts token-efficiently.
+
 ## Authoring the tooling
 
 - **[`skill-creation`](ai-tooling/skills/skill-creation/SKILL.md)** — scaffolds a new skill under

@@ -1,0 +1,19 @@
+{
+  "acp": "1.0",
+  "hdr": {
+    "id": "tsk-1",
+    "frm": "review",
+    "to": "orch",
+    "typ": "UPD",
+    "ts": "2026-12-11T12:01:00Z",
+    "ctx": "ctx-1",
+    "ref": ["tsk-1"]
+  },
+  "pay": {
+    "progress": 50
+  },
+  "val": {
+    "st": "TASK_STATE_WORKING",
+    "sum": "reviewed 2 of 4 files"
+  }
+}

@@ -1,0 +1,81 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://ai-tooling.local/schemas/acp-message.schema.json",
+  "title": "ACP Message",
+  "description": "ACP/1 envelope layered on A2A. Short keys are fixed and case-sensitive.",
+  "type": "object",
+  "required": ["acp", "hdr", "pay"],
+  "additionalProperties": false,
+  "properties": {
+    "acp": { "type": "string", "const": "1.0", "description": "Protocol version" },
+    "hdr": {
+      "type": "object",
+      "required": ["id", "frm", "to", "typ", "ts"],
+      "additionalProperties": false,
+      "properties": {
+        "id": { "type": "string", "minLength": 1, "description": "Task or message id (A2A Task.id / Message.taskId)" },
+        "frm": { "type": "string", "minLength": 1, "description": "Sender agent id" },
+        "to": { "type": "string", "minLength": 1, "description": "Recipient agent id or A2A tenant" },
+        "typ": {
+          "type": "string",
+          "enum": ["TSK", "STS", "UPD", "ART", "CAN", "INP", "AUT", "ERR"],
+          "description": "Message type"
+        },
+        "ts": {
+          "type": "string",
+          "pattern": "^\\d{4}-\\d{2}-\\d{2}T\\d{2}:\\d{2}:\\d{2}(\\.\\d{1,9})?Z$",
+          "description": "ISO 8601 UTC timestamp"
+        },
+        "ctx": { "type": "string", "description": "Context id (A2A contextId)" },
+        "ref": {
+          "type": "array",
+          "items": { "type": "string" },
+          "description": "Referenced task/message ids (A2A Message.referenceTaskIds)"
+        },
+        "ver": { "type": "string", "description": "A2A protocol version (A2A-Version service parameter)" },
+        "ext": {
+          "type": "array",
+          "items": { "type": "string" },
+          "description": "Extension URIs (A2A-Extensions service parameter)"
+        }
+      }
+    },
+    "pay": { "type": "object", "description": "Payload: the task input or data being communicated" },
+    "ctx": {
+      "type": "object",
+      "description": "Conversation hints",
+      "properties": {
+        "hist": { "type": "integer", "minimum": 0, "description": "History length to include" }
+      }
+    },
+    "val": {
+      "type": "object",
+      "description": "Result/verdict block",
+      "properties": {
+        "sev": {
+          "type": "string",
+          "enum": ["C", "H", "M", "L", "I"],
+          "description": "Severity: critical, high, medium, low, info"
+        },
+        "st": { "type": "string", "description": "State (A2A TaskState or a short status)" },
+        "sum": { "type": "string", "description": "Short summary" },
+        "art": { "type": "array", "description": "Artifact parts or ids" },
+        "err": {
+          "type": "string",
+          "enum": [
+            "TaskNotFoundError",
+            "TaskNotCancelableError",
+            "PushNotificationNotSupportedError",
+            "UnsupportedOperationError",
+            "ContentTypeNotSupportedError",
+            "InvalidAgentResponseError",
+            "ExtendedAgentCardNotConfiguredError",
+            "ExtensionSupportRequiredError",
+            "VersionNotSupportedError"
+          ],
+          "description": "A2A error name"
+        }
+      }
+    }
+  }
+}
