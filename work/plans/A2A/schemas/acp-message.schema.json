@@ -1,0 +1,14 @@
+{
+  "$schema":"https://json-schema.org/draft/2020-12/schema",
+  "$id":"acp-message.schema.json",
+  "title":"ACP Message",
+  "type":"object",
+  "required":["acp","hdr","pay"],
+  "properties":{
+    "acp":{"type":"string","const":"1.0"},
+    "hdr":{"type":"object"},
+    "ctx":{"type":"object"},
+    "pay":{"type":"object"},
+    "val":{"type":"object"}
+  }
+}
