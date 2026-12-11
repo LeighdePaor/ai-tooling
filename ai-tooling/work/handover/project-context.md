@@ -10,7 +10,7 @@
 
 - `ai-tooling/` — canonical source: `instructions.md` (index of everything), `skills/`, `agents/`, `docs/`, `templates/`, `scripts/`, `work/` (committed handover and backlog lives here).
 - `.github/` — review automation: `workflows/*.yml`, `scripts/review-pipeline/*.ps1`, shared module `scripts/lib/ReviewPipeline.psm1`, `actions/`.
-- Root `work/` — per-run scratch space, gitignored (plans, reviews, logs, vendored tools such as `work/tools/actionlint/`).
+- Root `work/` — per-run scratch space (plans, reviews, logs, vendored tools such as `work/tools/actionlint/`). Only `ai-tooling/work/` is gitignored; root `work/` is not, so check `git status` before committing.
 - Root vendor adapters: `AGENTS.md`, `CLAUDE.md`, `GEMINI.md`.
 
 ## Technology Stack

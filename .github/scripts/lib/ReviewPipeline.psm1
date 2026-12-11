@@ -714,7 +714,13 @@ function Invoke-FeedbackLoop {
 
     $diffPath = Join-Path $directory "feedback-loop-diff-pr$Pr.txt"
     (& gh pr diff $Pr) | Out-File -FilePath $diffPath -Encoding utf8
-    $remediationCommits = (@(& git log --oneline --grep 'fix(review)' -n 50) -join "`n")
+    # Read the reviewed PR's own commits: the base-branch checkout does not
+    # contain an unmerged PR's remediation commits, and its history could
+    # contribute another PR's.
+    $remediationCommits = (@(Invoke-Gh -Arguments @(
+                'api', "repos/$(Get-Repo)/pulls/$Pr/commits?per_page=100", '--paginate', '--jq',
+                '.[] | select(.commit.message | contains("fix(review)")) | "\(.sha[0:7]) \(.commit.message | split("\n")[0])"'
+            ) | Where-Object { $_ -and "$_".Trim() }) -join "`n")
 
     $reviewerOutputs = @($reviews | ForEach-Object { "- $($_.user.login) [$($_.state)] $($_.html_url)" }) -join "`n"
     $threadLines = @($threads | ForEach-Object {

@@ -191,6 +191,9 @@ test('thread replies are not counted as extra findings', () => {
   const forPr = result.findings.items.filter((finding) => finding.pullRequestNumber === 12);
   assert.equal(forPr.length, 1);
   assert.ok(forPr[0].outcomeEvidence.length > 0, 'outcome evidence is exported');
+  // The reply must change the original finding's classification, not just exist.
+  assert.equal(forPr[0].outcome, 'accepted');
+  assert.equal(forPr[0].credit, 1);
 });
 
 test('removed files earn no testing or documentation credit', () => {

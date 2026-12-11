@@ -1,6 +1,6 @@
 {
   "commentTypes": ["logic", "syntax"],
-  "instructions": "Apply the shared review rubric (canonical copy: ai-tooling/docs/review/review-rubric.md). Focus on bugs, security, performance, maintainability and tests. Ignore formatting, linting, naming preferences, whitespace and subjective style. Severity: critical = security exploit, data loss or production outage; high = functional bug or broken edge case; medium = maintainability risk or performance issue; low = future technical debt.",
+  "instructions": "Apply the shared review rubric (canonical copy: ai-tooling/docs/review/review-rubric.md). It defines the focus areas, the exclusions and the severity scale - do not apply a separate policy.",
   "rules": [
     {
       "id": "rubric-critical",

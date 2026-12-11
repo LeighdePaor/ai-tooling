@@ -121,9 +121,11 @@ audits the run.
 
 - **Invocation:** [`SKILL.md`](../../skills/review-feedback-loop/SKILL.md) is given to the coding
   agent verbatim, with the inputs listed below.
-- **Inputs:** PR number, title, source and target branch, head commit, review comments, resolved
-  and unresolved threads, reviewer outputs, remediation commits, the final diff, and workflow run
-  metadata. They are written to `ai-tooling/work/reviews/feedback-loop-input-pr<N>.md`.
+- **Inputs:** PR number, title, source and target branch, head commit, review-comment metadata
+  (author, path, line, URL), resolved and unresolved threads, reviewer outputs (login, review
+  state, URL), remediation commits of the reviewed PR, the final diff, and workflow run metadata.
+  They are written to `ai-tooling/work/reviews/feedback-loop-input-pr<N>.md`; comment and review
+  text is available through the linked threads and the diff, not copied into the bundle.
 - **Outputs:** the skill writes to its documented locations - `ai-tooling/docs/review/review-lessons.md`,
   `coding-standards.md` or `architecture-rules.md` on promotion, and
   `ai-tooling/work/review-history/` snapshots and metrics.

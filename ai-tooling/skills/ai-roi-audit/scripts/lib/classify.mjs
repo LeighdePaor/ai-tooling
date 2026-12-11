@@ -212,13 +212,13 @@ export function classifyFindingOutcome({
   const comments = threadComments(thread);
   // The first comment is the finding itself; only later comments can
   // acknowledge or reject it. Without timestamps, assume thread order.
-  const findingAt = parseDate(comment?.createdAt);
-  const laterComments = findingAt
-    ? comments.filter((entry) => {
-        const at = parseDate(entry.createdAt);
-        return at && at > findingAt;
-      })
-    : comments.slice(1);
+  // Exclude the finding by identity and keep thread order: a reply with an
+  // equal or missing timestamp is still evidence, and a timestamp filter would
+  // silently drop it.
+  const findingId = comment?.id;
+  const laterComments = comments
+    .slice(1)
+    .filter((entry) => findingId == null || entry.id !== findingId);
   const authorLogin = asString(comment?.author?.login).toLowerCase();
   const allReplies = [...laterComments, ...toArray(replies)]
     // A reviewer confirming its own finding is not independent evidence, but

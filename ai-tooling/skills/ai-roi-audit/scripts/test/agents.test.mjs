@@ -92,13 +92,18 @@ test('an explicit AI co-author is not capped away for a human account', () => {
     {
       role: 'coding',
       context: {
-        commitMessage: 'fix parser\n\nGenerated with [Claude Code]\n\nCo-authored-by: Claude',
+        // Trailer only: no second AI marker, so the assertion proves trailer detection.
+        commitMessage: 'fix parser\n\nCo-authored-by: Claude <noreply@anthropic.com>',
       },
     },
   );
   const claude = result.agents.find((agent) => agent.agentId === 'claude-code');
   assert.ok(claude, 'expected claude-code attribution');
   assert.ok(claude.confidence >= MIN_PR_AGENT_CONFIDENCE);
+  assert.ok(
+    claude.evidence.some((evidence) => evidence.type === 'coAuthorTrailer'),
+    'the co-author trailer is the evidence',
+  );
 });
 
 test('an assistance claim must name the agent', () => {

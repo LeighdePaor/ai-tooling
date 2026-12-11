@@ -28,12 +28,15 @@ on:
 
 concurrency:
   group: ai-review-router-${{ github.event.pull_request.number || inputs.pr_number }}
-  cancel-in-progress: true
+  # A title/body edit reruns nothing (the route job skips it), so it must not
+  # cancel the review already in progress. A base-branch edit does reroute.
+  cancel-in-progress: ${{ github.event.action != 'edited' || github.event.changes.base != null }}
 
 permissions:
   contents: write
   pull-requests: write
   issues: write
+  copilot-requests: write
 
 jobs:
   route:

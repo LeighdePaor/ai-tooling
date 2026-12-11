@@ -6,9 +6,10 @@ description: "Shared focus, ignore and severity rubric for AI code review (CodeR
 # Review rubric
 
 One rubric for every AI review tool used on this repository: CodeRabbit, Greptile, Gemini and
-Copilot Review. Each tool's configuration carries its own native copy of these settings (YAML for
-CodeRabbit, JSON for Greptile), while this document is the canonical, human-readable source of
-truth. Gemini and Copilot Review read it through [`instructions.md`](../../instructions.md).
+Copilot Review. This document is the canonical, human-readable source of truth; tool configuration
+files (YAML for CodeRabbit, JSON for Greptile) reference it and carry only tool-specific settings,
+never a second copy of the policy. Gemini and Copilot Review read it through
+[`instructions.md`](../../instructions.md).
 
 ## Rubric
 

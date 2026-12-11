@@ -49,6 +49,7 @@ permissions:
   contents: write
   pull-requests: write
   issues: write
+  copilot-requests: write
 
 env:
   PR_NUMBER: ${{ inputs.pr_number }}

@@ -26,6 +26,7 @@ permissions:
   contents: write
   pull-requests: write
   issues: write
+  copilot-requests: write
 
 jobs:
   greptile:
