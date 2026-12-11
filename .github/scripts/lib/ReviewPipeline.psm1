@@ -231,6 +231,12 @@ function Get-ReviewThreads {
         if ($cursor) { $arguments += @('-F', "cursor=$cursor") }
         $raw = Invoke-Gh -Arguments $arguments
         $response = (($raw -join "`n") | ConvertFrom-Json)
+        # Strict mode turns a missing field into an opaque member-access error;
+        # fail with a message that names the actual problem instead.
+        if (-not $response.data.repository -or -not $response.data.repository.pullRequest) {
+            $errors = (@($response.errors) | ForEach-Object { $_.message }) -join '; '
+            throw "GraphQL review-thread query failed for $owner/$name PR #${Pr}: repository or pull request not found$(if ($errors) { " ($errors)" })."
+        }
         $connection = $response.data.repository.pullRequest.reviewThreads
         $threads += @($connection.nodes)
         if (-not $connection.pageInfo.hasNextPage) { break }
