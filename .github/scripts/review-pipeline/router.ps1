@@ -34,6 +34,9 @@ if ($previousHead -ne $info.headRefOid) {
         })
     foreach ($label in $stale) { Remove-PrLabel -Pr $pr -Name $label }
 }
+# Label and status writes are best-effort: a fork PR's token is read-only.
+# Routing and the state file below are the mandatory outputs; finalize fails
+# closed on a missing pass label, so a lost label cannot pass the pipeline.
 Add-PrLabel -Pr $pr -Name 'ai-review:enabled'
 foreach ($reviewer in $reviewers) {
     Add-PrLabel -Pr $pr -Name "review:$reviewer"
