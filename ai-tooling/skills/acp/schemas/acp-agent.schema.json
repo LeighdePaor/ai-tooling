@@ -1,0 +1,50 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://ai-tooling.local/schemas/acp-agent.schema.json",
+  "title": "ACP Agent",
+  "description": "Identity and capabilities of an ACP agent. It is a subset of an A2A AgentCard.",
+  "type": "object",
+  "required": ["id", "role"],
+  "additionalProperties": false,
+  "properties": {
+    "id": { "type": "string", "minLength": 1, "description": "Agent id (maps to AgentCard.name)" },
+    "role": {
+      "type": "string",
+      "enum": ["orchestrator", "worker", "reviewer", "coder", "tester", "planner", "human"],
+      "description": "Primary role"
+    },
+    "skills": {
+      "type": "array",
+      "items": { "type": "string" },
+      "description": "AgentSkill ids the agent can perform"
+    },
+    "capabilities": {
+      "type": "array",
+      "items": { "type": "string", "enum": ["streaming", "pushNotifications", "extendedAgentCard"] },
+      "description": "A2A AgentCapabilities the agent supports"
+    },
+    "interfaces": {
+      "type": "array",
+      "description": "A2A AgentInterface entries (url, binding, version)",
+      "items": {
+        "type": "object",
+        "required": ["url", "binding", "version"],
+        "additionalProperties": false,
+        "properties": {
+          "url": { "type": "string" },
+          "binding": { "type": "string", "enum": ["JSONRPC", "GRPC", "HTTP+JSON"] },
+          "version": { "type": "string" },
+          "tenant": { "type": "string" }
+        }
+      }
+    },
+    "mediaTypes": {
+      "type": "object",
+      "description": "A2A defaultInputModes / defaultOutputModes",
+      "properties": {
+        "in": { "type": "array", "items": { "type": "string" } },
+        "out": { "type": "array", "items": { "type": "string" } }
+      }
+    }
+  }
+}

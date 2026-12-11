@@ -47,6 +47,7 @@ Reusable workflows. Full detail and the `<stack>-verify` contract: [`skills/READ
 
 | Skill | Use it when |
 | --- | --- |
+| [`acp`](skills/acp/SKILL.md) | Agent-to-agent communication in the compact ACP/1 envelope layered on A2A — send, validate or map tasks, updates and artifacts between agents. |
 | [`backlog`](skills/backlog/SKILL.md) | Capturing, reviewing or changing deferred work in the committed ledger `ai-tooling/work/plans/backlog.md` — add, list, update, groom, promote or close an item. |
 | [`cve-remediation`](skills/cve-remediation/SKILL.md) | A dependency audit, scanner or advisory reports a vulnerable dependency (CVE) — pins the minimum fixed version, verifies the build, proves the CVE is gone. |
 | [`gradle-verify`](skills/gradle-verify/SKILL.md) | You need a Gradle build/test/coverage run without burning context on build logs — reports a terse `BUILD:`/`COVERAGE:` sentinel. |
