@@ -156,6 +156,6 @@ Cost basis: {{COST_BASIS}}.
 
 ## 11. Reproducibility
 
-- Re-running the audit with the same evidence bundle, configuration and run id produces byte-identical reports.
+- Re-running the audit with the same evidence bundle, configuration, run id and fixed clock (`--now`) produces byte-identical reports; the clock also feeds repository-maturity confidence.
 - Evidence hash: `{{EVIDENCE_SHA256}}`
 - Configuration hash: `{{CONFIG_SHA256}}`

@@ -48,33 +48,39 @@ code written by AI". They may appear as secondary metadata only.
 
 # quick start
 
-From the repository root:
+From the root of the repository you are auditing. The skill lives at
+`ai-tooling/skills/ai-roi-audit` in this repository and at
+`ai-tooling/core/skills/ai-roi-audit` in a repository that vendors it through
+`update-ai-tooling.ps1` - set `SKILL_DIR` to the path that exists.
 
 ```bash
+# 0. Resolve the skill directory once; every command below uses it.
+SKILL_DIR=ai-tooling/skills/ai-roi-audit
+
 # 1. Collect evidence (read-only). Writes a bundle for repeatable audits.
-node ai-tooling/skills/ai-roi-audit/scripts/collect.mjs \
+node "$SKILL_DIR/scripts/collect.mjs" \
   --repo owner/name --out .ai-tooling/evidence/ai-roi-audit/evidence.json
 
 # 2. Optional: copy and edit the example configuration.
-cp ai-tooling/skills/ai-roi-audit/examples/config.example.json ai-roi-audit.config.json
+cp "$SKILL_DIR/examples/config.example.json" ai-roi-audit.config.json
 
-# 3. Audit offline from the cached export.
-node ai-tooling/skills/ai-roi-audit/scripts/audit.mjs \
-  --offline .ai-tooling/evidence/ai-roi-audit/evidence.json \
-  --config ai-roi-audit.config.json
+# 3. Audit offline from the cached export. The configuration is discovered from
+#    ai-roi-audit.config.json when Step 2 created it, and defaults otherwise.
+node "$SKILL_DIR/scripts/audit.mjs" \
+  --offline .ai-tooling/evidence/ai-roi-audit/evidence.json
 
 # 4. Preview without writing anything.
-node ai-tooling/skills/ai-roi-audit/scripts/audit.mjs \
+node "$SKILL_DIR/scripts/audit.mjs" \
   --offline .ai-tooling/evidence/ai-roi-audit/evidence.json --dry-run
 
 # 5. Collect and audit in one step.
-node ai-tooling/skills/ai-roi-audit/scripts/audit.mjs --online --repo owner/name
+node "$SKILL_DIR/scripts/audit.mjs" --online --repo owner/name
 ```
 
 Run the skill's own tests with:
 
 ```bash
-node --test ai-tooling/skills/ai-roi-audit/scripts/test/*.test.mjs
+node --test "$SKILL_DIR"/scripts/test/*.test.mjs
 ```
 
 # workflow

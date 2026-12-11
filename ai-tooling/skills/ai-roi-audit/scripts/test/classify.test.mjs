@@ -151,6 +151,17 @@ test('median lead time ignores unmerged pull requests', () => {
   assert.equal(median, 17);
 });
 
+test('median lead time is unavailable without valid samples but keeps a real zero', () => {
+  assert.equal(medianLeadTimeHours([]), null);
+  assert.equal(medianLeadTimeHours([{ createdAt: '2026-01-01T00:00:00Z', mergedAt: null }]), null);
+  assert.equal(
+    medianLeadTimeHours([
+      { createdAt: '2026-01-01T00:00:00Z', mergedAt: '2026-01-01T00:00:00Z' },
+    ]),
+    0,
+  );
+});
+
 test('review source ranking aggregates outcomes per source', () => {
   const ranking = rankReviewSources([
     { sourceId: 'greptile', sourceLabel: 'Greptile', sourceKind: 'ai', outcome: 'accepted', hours: 2, defectValue: 100, confidence: 0.8 },

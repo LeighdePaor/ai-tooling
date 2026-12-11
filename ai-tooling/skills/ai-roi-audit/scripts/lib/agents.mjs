@@ -807,6 +807,11 @@ function groupByNumber(items) {
   return groups;
 }
 
+function isReleasePr(pr) {
+  const text = [pr.title, pr.headRefName, ...toArray(pr.labels)].filter(Boolean).join(' ');
+  return RELEASE_KEYWORDS.some((pattern) => pattern.test(text));
+}
+
 /**
  * Identify human roles from activity. Reports aggregate by default; the
  * identity list is returned for the machine-readable output only when the
@@ -840,9 +845,15 @@ export function identifyHumanRoles(bundle, { maintainerMergeThreshold = 3 } = {}
   for (const pr of toArray(bundle.pullRequests)) {
     // The merger is not necessarily the author.
     if (pr.mergedAt && pr.mergedBy?.login) touch(pr.mergedBy, 'maintainer');
+    const releasePr = isReleasePr(pr);
     for (const review of toArray(bundle.reviews).filter((r) => (r.pullRequestNumber ?? r.pr) === pr.number)) {
       touch(review.author, 'reviewer');
-      if (review.state && /approved/i.test(review.state)) touch(review.author, 'approver');
+      if (review.state && /approved/i.test(review.state)) {
+        touch(review.author, 'approver');
+        // A release PR approval is release oversight even when the export has
+        // no release record for it; an ordinary PR approval is not.
+        if (releasePr) touch(review.author, 'release-approver');
+      }
       if (MANUAL_QA_KEYWORDS.some((pattern) => pattern.test(asString(review.body)))) {
         touch(review.author, 'manual-qa');
       }

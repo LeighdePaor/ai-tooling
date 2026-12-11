@@ -56,6 +56,41 @@ test('engineering report documents every model and the confidence engine', () =>
   assert.ok(markdown.includes('Not configured') || markdown.includes('Cost basis'));
 });
 
+test('reproducibility requirements include the fixed clock', () => {
+  const markdown = renderEngineering(result);
+  assert.ok(markdown.includes('fixed clock (`--now`)'), 'the clock must be pinned for byte-identical reports');
+});
+
+test('delivery formula includes adoption confidence', () => {
+  const markdown = renderEngineering(result);
+  assert.ok(
+    markdown.includes('x calibrationFactor x adoptionConfidence x blendedRate'),
+    'the displayed delivery formula must reproduce the estimate',
+  );
+});
+
+test('executive review table preserves unknown and automation source kinds', () => {
+  const withAnonymous = {
+    ...bundle,
+    reviewComments: [
+      ...bundle.reviewComments,
+      {
+        pullRequestNumber: 104,
+        kind: 'review-comment',
+        author: null,
+        body: 'Maintainability: extract the duplicated branch into a helper.',
+        createdAt: '2026-04-05T10:00:00.000Z',
+        path: 'src/parser/index.ts',
+        line: 120,
+        isThreadResolved: false,
+      },
+    ],
+  };
+  const rendered = renderExecutive(runAudit({ bundle: withAnonymous, config, now, runId: 'run-kinds' }));
+  assert.ok(rendered.includes('| Unclassified automation | Automation |'), 'automation is not AI');
+  assert.ok(rendered.includes('| Unknown review source | Unknown |'), 'unknown is not AI');
+});
+
 test('json report is valid, complete and round-trips', () => {
   const json = renderJson(result);
   const parsed = JSON.parse(json);
@@ -97,6 +132,7 @@ test('engineering report states when estimates are unavailable rather than inven
   const emptyResult = runAudit({ bundle: empty, config, now, runId: 'run-empty-render' });
   const markdown = renderEngineering(emptyResult);
   assert.ok(markdown.includes('not available'));
+  assert.ok(markdown.includes('| Median lead time | not available |'), 'an empty cohort has no lead time');
   assert.ok(markdown.includes('No unknown automation accounts'));
   assert.ok(markdown.includes('## 11. Reproducibility'));
 });

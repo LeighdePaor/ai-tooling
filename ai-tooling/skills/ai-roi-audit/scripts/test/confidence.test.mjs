@@ -115,3 +115,28 @@ test('weights are normalised rather than trusted verbatim', () => {
   const total = confidence.factors.reduce((sum, factor) => sum + factor.weight, 0);
   assert.ok(Math.abs(total - 1) < 1e-9);
 });
+
+test('very large finite weights normalise without overflowing to zero', () => {
+  const attribution = attributeRepository(bundle);
+  const huge = 1e308;
+  const extreme = deepMerge(config, {
+    confidence: {
+      weights: {
+        dataCompleteness: huge,
+        attributionCertainty: huge,
+        repositoryMaturity: huge,
+        sampleSize: huge,
+        historicalCoverage: huge,
+      },
+    },
+  });
+  const confidence = computeConfidence(bundle, attribution, extreme, {
+    now: new Date('2026-06-30T12:00:00Z'),
+  });
+  const total = confidence.factors.reduce((sum, factor) => sum + factor.weight, 0);
+  assert.ok(Math.abs(total - 1) < 1e-9, `weights sum to ${total}`);
+  for (const factor of confidence.factors) {
+    assert.ok(Math.abs(factor.weight - 0.2) < 1e-9, `${factor.id} weight ${factor.weight}`);
+  }
+  assert.ok(confidence.score > 0, 'evidence scores must not be scaled away');
+});
