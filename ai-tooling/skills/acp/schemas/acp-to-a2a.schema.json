@@ -1,0 +1,28 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://ai-tooling.local/schemas/acp-to-a2a.schema.json",
+  "title": "ACP to A2A mapping record",
+  "description": "The A2A operation an ACP message maps to, as emitted by scripts/map-to-a2a.mjs.",
+  "type": "object",
+  "required": ["operation", "acp"],
+  "additionalProperties": false,
+  "properties": {
+    "operation": {
+      "type": "string",
+      "enum": [
+        "SendMessage",
+        "TaskStatusUpdateEvent",
+        "TaskArtifactUpdateEvent",
+        "CancelTask",
+        "TaskState",
+        "Error"
+      ]
+    },
+    "acp": { "type": "string", "enum": ["TSK", "STS", "UPD", "ART", "CAN", "INP", "AUT", "ERR"] },
+    "params": { "type": "object", "description": "A2A JSON parameters for the operation" },
+    "metadata": {
+      "type": "object",
+      "description": "ACP fields that have no A2A field and travel in metadata (e.g. sev)"
+    }
+  }
+}
