@@ -14,6 +14,9 @@ structure the source of truth.
 > This file covers working **on** this repository: setup, validation, contributing, and installing
 > the tooling elsewhere.
 
+New here? [`README-SKILLS.md`](README-SKILLS.md) is a one-page guide to every skill in this
+repository.
+
 ## Why this exists
 
 AI development tools use different filenames and directories for repository instructions:
