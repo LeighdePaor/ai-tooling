@@ -163,7 +163,29 @@ function summaryLine(result) {
     .join(' | ');
 }
 
+export const REPORT_FILENAMES = Object.freeze([
+  'ai-roi-executive.md',
+  'ai-roi-engineering.md',
+  'ai-roi-report.json',
+]);
+
+// A repeated --run-id (or --out) must not replace earlier reports: the history
+// file keeps only summaries, so the detailed result would be lost.
+export function assertOutputAvailable(outDir) {
+  const existing = REPORT_FILENAMES.map((name) => path.join(outDir, name)).filter((file) =>
+    existsSync(file),
+  );
+  if (existing.length > 0) {
+    throw new Error(
+      `refusing to overwrite existing reports in ${outDir} (${existing
+        .map((file) => path.basename(file))
+        .join(', ')}); choose another --run-id or --out`,
+    );
+  }
+}
+
 function writeReports({ result, outDir, historyPath, writeHistory, historyLimit }) {
+  assertOutputAvailable(outDir);
   mkdirSync(outDir, { recursive: true });
   const files = {
     executive: path.join(outDir, 'ai-roi-executive.md'),

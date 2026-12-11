@@ -219,6 +219,83 @@ test('removed files earn no testing or documentation credit', () => {
   assert.equal(documentation.hours, 0);
 });
 
+const emptyBundle = {
+  repository: {},
+  pullRequests: [],
+  commits: [],
+  reviews: [],
+  reviewComments: [],
+  issueComments: [],
+  issues: [],
+  releases: [],
+  workflowRuns: [],
+  collection: { mode: 'offline', sources: [], warnings: [] },
+};
+
+test("a squash commit's coding evidence is attached to its pull request", () => {
+  const squashBundle = {
+    ...emptyBundle,
+    pullRequests: [
+      {
+        number: 7,
+        author: { login: 'octo-dev', type: 'User' },
+        mergeCommit: 'squash7',
+        files: [{ path: 'src/a.ts' }],
+        changedFiles: 1,
+      },
+    ],
+    commits: [
+      {
+        sha: 'squash7',
+        author: { login: 'octo-dev', type: 'User' },
+        message: 'feat: x\n\nGenerated with [Claude Code]',
+      },
+    ],
+  };
+  const result = runAudit({ bundle: squashBundle, config, now, runId: 'run-squash' });
+  const engineering = result.estimates.engineering;
+  const attributed = engineering.perPullRequest.find((entry) => entry.pullRequestNumber === 7);
+  assert.ok(attributed, 'the PR receives the squash commit attribution');
+  assert.ok(attributed.codingConfidence > 0);
+  assert.ok(engineering.hours > 0);
+  // Counted once, through the PR - not again as an unlinked commit.
+  assert.equal(engineering.commitFallback.aiAttributedCommits, 0);
+});
+
+test('a commit linked to a missing PR stays in the unlinked attribution metadata', () => {
+  const missingPrBundle = {
+    ...emptyBundle,
+    pullRequests: [{ number: 1, author: { login: 'octo-dev', type: 'User' }, files: [], changedFiles: 0 }],
+    commits: [
+      {
+        sha: 'c1',
+        pullRequestNumber: 99,
+        author: { login: 'octo-dev', type: 'User' },
+        message: 'Generated with [Claude Code]',
+      },
+    ],
+  };
+  const result = runAudit({ bundle: missingPrBundle, config, now, runId: 'run-missing-pr' });
+  const fallback = result.estimates.engineering.commitFallback;
+  assert.equal(fallback.unlinkedCommitsAnalyzed, 1);
+  assert.equal(fallback.aiAttributedCommits, 1);
+});
+
+test('unlinked AI commits are attribution evidence, not engineering value', () => {
+  const commitOnlyBundle = {
+    ...emptyBundle,
+    commits: [
+      { sha: 'c1', author: { login: 'octo-dev', type: 'User' }, message: 'Generated with [Claude Code]' },
+      { sha: 'c2', author: { login: 'octo-dev', type: 'User' }, message: 'Made-with: Cursor' },
+    ],
+  };
+  const result = runAudit({ bundle: commitOnlyBundle, config, now, runId: 'run-commits' });
+  const engineering = result.estimates.engineering;
+  assert.equal(engineering.hours, 0);
+  assert.equal(engineering.commitFallback.aiAttributedCommits, 2);
+  assert.equal(engineering.commitFallback.creditedHours, 0);
+});
+
 test('history appends newest entries and honours the limit', () => {
   assert.deepEqual(appendHistory(null, { runId: 'a' }, { limit: 2 }), {
     schemaVersion: '1.0.0',

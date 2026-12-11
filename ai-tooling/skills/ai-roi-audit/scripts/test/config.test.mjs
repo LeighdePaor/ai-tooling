@@ -54,6 +54,24 @@ test('validation rejects bad rates, currencies and probabilities', () => {
   assert.ok(validation.errors.some((error) => error.includes('defectProbability.security')));
 });
 
+test('validation accepts offset timestamps that cross UTC midnight', () => {
+  const config = deepMerge(DEFAULT_CONFIG, {
+    since: '2026-03-05T00:30:00+05:00',
+    adoptionDate: '2025-12-31T23:30:00-05:00',
+  });
+  const validation = validateConfig(config);
+  assert.equal(validation.valid, true, validation.errors.join('\n'));
+});
+
+test('validation still rejects impossible calendar dates', () => {
+  for (const since of ['2026-02-30', '2026-13-01', '2025-02-29']) {
+    const validation = validateConfig(deepMerge(DEFAULT_CONFIG, { since }));
+    assert.equal(validation.valid, false, `${since} must be rejected`);
+  }
+  const leap = validateConfig(deepMerge(DEFAULT_CONFIG, { since: '2024-02-29T01:00:00+01:00' }));
+  assert.equal(leap.valid, true, leap.errors.join('\n'));
+});
+
 test('validation rejects mixed currencies instead of converting', () => {
   const config = deepMerge(DEFAULT_CONFIG, {
     aiToolCosts: { tools: [{ id: 'x', amount: 10, currency: 'EUR' }] },

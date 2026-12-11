@@ -37,8 +37,6 @@ export const DEFAULT_CONFIG = Object.freeze({
     hoursPerModule: 2,
     reviewCycleHours: 0.75,
     commentHours: 0.1,
-    hoursPerCommit: 0.5,
-    maxCommitsCounted: 200,
     maxPrHours: 80,
     maxFilesCounted: 40,
     maxModulesCounted: 10,
@@ -148,20 +146,23 @@ function isPositiveNumber(value) {
   return isFiniteNumber(value) && value > 0;
 }
 
+function isLeapYear(year) {
+  return year % 4 === 0 && (year % 100 !== 0 || year % 400 === 0);
+}
+
 function isIsoDateString(value) {
   if (typeof value !== 'string' || value.trim() === '') return false;
   const date = new Date(value);
   if (Number.isNaN(date.getTime())) return false;
   // Date parsing silently normalises impossible dates (2026-02-30 -> March 2),
-  // so compare the calendar fields when the value starts with a full date.
+  // so validate the written calendar date itself. Comparing against the UTC
+  // fields would reject valid timestamps whose timezone offset crosses
+  // midnight (2026-03-05T00:30:00+05:00 is March 4 in UTC).
   const match = value.match(/^(\d{4})-(\d{2})-(\d{2})/);
   if (!match) return true;
   const [, year, month, day] = match.map(Number);
-  return (
-    date.getUTCFullYear() === year &&
-    date.getUTCMonth() + 1 === month &&
-    date.getUTCDate() === day
-  );
+  const daysInMonth = [31, isLeapYear(year) ? 29 : 28, 31, 30, 31, 30, 31, 31, 30, 31, 30, 31][month - 1];
+  return daysInMonth !== undefined && day >= 1 && day <= daysInMonth;
 }
 
 export function validateConfig(config) {
@@ -239,8 +240,6 @@ export function validateConfig(config) {
     'hoursPerModule',
     'reviewCycleHours',
     'commentHours',
-    'hoursPerCommit',
-    'maxCommitsCounted',
     'maxPrHours',
     'maxFilesCounted',
     'maxModulesCounted',
