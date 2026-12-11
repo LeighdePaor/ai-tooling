@@ -13,7 +13,7 @@ name: PR review router
 
 on:
   pull_request:
-    types: [opened, synchronize, reopened, ready_for_review]
+    types: [opened, synchronize, reopened, ready_for_review, edited]
   workflow_dispatch:
     inputs:
       pr_number:
@@ -37,6 +37,9 @@ permissions:
 
 jobs:
   route:
+    # 'edited' also fires for title and body changes; reroute only when the
+    # base branch changed, because that can move the PR between routes.
+    if: ${{ github.event_name != 'pull_request' || github.event.action != 'edited' || github.event.changes.base != null }}
     runs-on: ubuntu-latest
     outputs:
       route: ${{ steps.route.outputs.route }}
