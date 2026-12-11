@@ -252,9 +252,13 @@ function Find-ReviewerReview {
 function Get-ReviewerThreads {
     param([int]$Pr, [string]$Reviewer)
     $threads = Get-ReviewThreads -Pr $Pr
+    # An outdated thread comments on lines the head no longer has. Remediating
+    # it would ask the agent to fix an obsolete finding as if it applied to the
+    # new head; the reviewer re-raises it on the new head if it still applies.
     return @($threads | Where-Object {
             $first = $_.comments.nodes[0]
             -not $_.isResolved -and
+            -not $_.isOutdated -and
             $first -and
             $first.author -and
             (Test-ReviewerLogin -Login $first.author.login -Reviewer $Reviewer)
@@ -301,6 +305,14 @@ function Get-ReviewEvaluation {
     $severityBlocking = $counts['critical'] + $counts['high'] + $counts['unknown']
     $approved = [bool]($review -and $review.state -eq 'APPROVED')
     $changesRequested = [bool]($review -and $review.state -eq 'CHANGES_REQUESTED')
+    # Copilot only submits an APPROVED review when the repository opts in to
+    # approving reviews. A clean COMMENTED review therefore means the approval
+    # is unavailable: fail as a configuration error instead of remediating
+    # code that has no findings.
+    if ($BlockingPolicy -eq 'approval' -and $Reviewer -eq 'copilot' -and $review -and
+        $review.state -eq 'COMMENTED' -and $severityBlocking -eq 0 -and -not $changesRequested) {
+        throw "Copilot reviewed $HeadSha as COMMENTED with no blocking findings. The repository must allow Copilot code review to submit approving reviews (Settings -> Copilot -> Code review) before the approval policy can pass; not remediating clean code."
+    }
     if ($BlockingPolicy -eq 'approval') {
         $blocking = (-not $approved) -or ($severityBlocking -gt 0) -or $changesRequested
     }
@@ -771,7 +783,10 @@ Rules:
     $duration = (Get-Date) - $start
     $actionable = ($result.Output -match 'ACTIONABLE_ERROR:')
 
-    $historyPath = "ai-tooling/work/review-history/$(Get-Date -Format 'yyyy-MM-dd')-pr$Pr.md"
+    # The skill owns its snapshot at review-history/<date>-pr<N>.md; the run
+    # audit goes to a separate file so it cannot overwrite that snapshot.
+    $runId = if ($env:GITHUB_RUN_ID) { $env:GITHUB_RUN_ID } else { 'local' }
+    $historyPath = "ai-tooling/work/review-history/runs/$(Get-Date -Format 'yyyy-MM-dd-HHmmss')-pr$Pr-${runId}.md"
     New-Item -ItemType Directory -Force -Path (Split-Path -Parent $historyPath) | Out-Null
     @(
         "# Review feedback loop - PR #$Pr",
@@ -794,6 +809,13 @@ Rules:
             "- State: $state",
             ''
         ) -join "`n")
+
+    if ($actionable) {
+        # The artifacts above are kept, but a failed run must never publish
+        # its documentation changes: throw before commit and push.
+        $line = ($result.Output -split "`n" | Where-Object { $_ -match 'ACTIONABLE_ERROR:' } | Select-Object -First 1)
+        throw "review-feedback-loop reported an actionable error: $line"
+    }
 
     if ($CommitResults -and $result.ExitCode -eq 0) {
         & git add -N ai-tooling/docs/review 2>$null
@@ -831,11 +853,6 @@ Rules:
         else {
             Write-Host 'review-feedback-loop produced no documentation changes.'
         }
-    }
-
-    if ($actionable) {
-        $line = ($result.Output -split "`n" | Where-Object { $_ -match 'ACTIONABLE_ERROR:' } | Select-Object -First 1)
-        throw "review-feedback-loop reported an actionable error: $line"
     }
 }
 
