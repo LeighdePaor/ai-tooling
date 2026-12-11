@@ -158,9 +158,11 @@ repository; the pipeline addresses them with their documented PR commands.
 - Fork pull requests get a read-only token. The pipeline records findings but skips remediation
   and asks a maintainer to apply fixes. The fork check runs before the privileged job: the
   remediation job is gated on the PR being same-repository, and it is skipped entirely for forks.
-- Privileged pipeline scripts are always executed from a checkout of the base repository, never
-  from the pull request tree. The pull request head is checked out only in the working directory
-  the agent edits.
+- Privileged pipeline scripts are executed from a checkout of the base repository, never from the
+  pull request tree. While the pipeline is still being introduced on a PR branch (the scripts are
+  not on the base branch yet), a same-repository PR falls back to its own head with a warning; a
+  fork PR never gets that fallback. The pull request head is checked out only in the working
+  directory the agent edits.
 - Reviewer identity checks match exact bot logins (normalising the REST `[bot]` suffix), so an
   unrelated account cannot satisfy a reviewer gate.
 - The agent runs on the PR branch with repository secrets only for same-repository PRs, which are
