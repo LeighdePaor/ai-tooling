@@ -10,7 +10,7 @@ CODE id body
 
 - `CODE` is `DONE`, `STAT`, `BLK`, `ASK`, or `FAIL`.
 - `id` is the task id. No spaces.
-- `body` is the payload: 12 words or fewer.
+- `body` is the payload: 1 to 12 words.
 
 ```text
 DONE T-075 PR #12 open, JS removed, schema in acp/SCHEMA.md
