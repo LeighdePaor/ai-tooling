@@ -50,7 +50,7 @@ Apply `since` after normalising each record:
 
 ## Normalise
 
-- Compare a file change type case-insensitively. `deleted`, `DELETED`, and `removed` all stay `removed`. Keep `added` and `renamed` as themselves. An empty status is `modified`. Any other non-empty type is kept in lowercase (`modified`, `copied`, and so on).
+- Compare a file change type case-insensitively and store the lowercase form. `deleted`, `DELETED`, and `removed` all stay `removed`. `ADDED` and `RENAMED` stay `added` and `renamed`. An empty status is `modified`. Any other non-empty type is kept in lowercase (`modified`, `copied`, and so on).
 - `gh pr list` often omits per-file status. After the review-thread query, copy each file's change type from that query onto the pull-request file list, then run the mapping above again so a raw `DELETED` becomes `removed` before any test or documentation classification. A deletion must not be credited as a modification.
 - Redact before save: `gh*` and `github_pat_*` tokens, `Bearer` secrets, email addresses, and AWS access-key ids (`AKIA` / `ASIA` plus 16 characters) become `[redacted-token]`, `[redacted-email]`, or `[redacted-key]`.
 - Classify a commit from its full message and store the resulting agents on the commit before the saved message is cut. Then save a redacted message of at most 2000 characters. If a `co-authored-by` trailer would be cut off, keep that trailer and shorten the prefix instead. A later pass must reuse the stored agents and must not reclassify the truncated copy over them.
