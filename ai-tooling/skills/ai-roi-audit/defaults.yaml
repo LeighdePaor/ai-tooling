@@ -1,0 +1,118 @@
+# Conservative defaults for ai-roi-audit. Deep-merge a user file over this.
+# User file: ai-roi-audit.config.yaml at the repo root, or
+# .ai-tooling/ai-roi-audit.config.yaml. Objects merge. Scalars and lists
+# replace. An omitted key keeps the default. Do not invent a tool cost.
+schemaVersion: "1.0.0"
+toolVersion: "1.0.0"
+repository:
+  owner: ""
+  name: ""
+currency: USD
+since: null
+adoptionDate: null
+rates:
+  junior_hourly_rate: 45
+  mid_hourly_rate: 75
+  senior_hourly_rate: 110
+  principal_hourly_rate: 160
+  contractor_hourly_rate: 130
+  blended_hourly_rate: null
+roleMix:
+  junior: 0.15
+  mid: 0.35
+  senior: 0.35
+  principal: 0.1
+  contractor: 0.05
+aiToolCosts:
+  period: monthly
+  monthsInWindow: null
+  tools: []
+effortModel:
+  basePrHours: 1.5
+  hoursPerChangedFile: 0.75
+  hoursPerModule: 2
+  reviewCycleHours: 0.75
+  commentHours: 0.1
+  maxPrHours: 80
+  maxFilesCounted: 40
+  maxModulesCounted: 10
+  maxReviewCyclesCounted: 10
+  codingLeverage: 0.22
+  reviewLeverage: 0.1
+  maxAiLeverage: 0.35
+  calibrationFactor: 0.8
+reviewModel:
+  effortPerFindingHours:
+    security: 1.5
+    reliability: 1
+    performance: 0.75
+    architecture: 1
+    testing: 0.75
+    documentation: 0.25
+    maintainability: 0.5
+    style: 0.1
+  severityMultiplier:
+    critical: 1.5
+    high: 1.25
+    medium: 1
+    low: 0.5
+  maxFindingsPerPrPerAgent: 10
+  unresolvedCreditFactor: 0.25
+testingModel:
+  hoursPerTestFile: 2.5
+  hoursPerMockFile: 0.75
+  hoursPerFixtureFile: 0.5
+  calibrationFactor: 0.8
+documentationModel:
+  hoursPerDocType:
+    readme: 3
+    changelog: 0.5
+    architecture: 4
+    onboarding: 2
+    api: 2
+    other: 1
+  calibrationFactor: 0.8
+defectModel:
+  severityValue:
+    critical: 8000
+    high: 2500
+    medium: 500
+    low: 100
+  defectProbability:
+    security: 0.25
+    reliability: 0.2
+    performance: 0.15
+    architecture: 0.15
+    testing: 0.1
+    maintainability: 0.08
+    documentation: 0.02
+    style: 0.01
+  linkedDefectBoost: 1.5
+deliveryModel:
+  enabled: true
+  minSampleSize: 20
+  calibrationFactor: 0.5
+  # Stored for compatibility. No value formula reads this field.
+  deploymentValueHours: 2
+confidence:
+  weights:
+    dataCompleteness: 0.30
+    attributionCertainty: 0.30
+    repositoryMaturity: 0.15
+    sampleSize: 0.15
+    historicalCoverage: 0.10
+  caps:
+    noPullRequests: 20
+    noReviews: 45
+    noFiles: 55
+    noAttribution: 25
+    gitOnly: 50
+    offlineLimited: 60
+    smallSample: 55
+privacy:
+  includeHumanIdentities: false
+maintainerMergeThreshold: 3
+output:
+  reportsDir: .ai-tooling/reports/ai-roi-audit
+  writeHistory: true
+  historyLimit: 100

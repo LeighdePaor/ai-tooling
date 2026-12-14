@@ -1,0 +1,198 @@
+# Finding and path classification. Patterns are case-insensitive regular
+# expressions unless sensitive is true. The first matching category wins.
+# A comment that matches nothing is maintainability.
+defaultCategory: maintainability
+categories:
+  - id: security
+    label: Security
+    keywords:
+      - '\bsecurity\b'
+      - '\bvulnerab'
+      - '\binjection\b'
+      - '\bxss\b'
+      - '\bcsrf\b'
+      - '\bauth(?:entication|orization)?\b'
+      - '\bsecret\b'
+      - '\bcredential'
+      - '\bsaniti[sz]'
+      - '\bdeserializ'
+      - '\bcve-\d+'
+      - '\bpermission'
+      - '\bencrypt'
+      - '\bsql\b.*\b(?:concat|string)'
+      - '\bpath traversal\b'
+      - '\bunsafe\b'
+  - id: reliability
+    label: Reliability
+    keywords:
+      - '\bnull\b'
+      - '\bundefined\b'
+      - '\brace condition\b'
+      - '\bdeadlock\b'
+      - '\bretry\b'
+      - '\btimeout\b'
+      - '\bcrash'
+      - '\bexception\b'
+      - '\berror handling\b'
+      - '\bresource leak\b'
+      - '\bunhandled\b'
+      - '\bidempoten'
+      - '\bpanic\b'
+  - id: performance
+    label: Performance
+    keywords:
+      - '\bperformance\b'
+      - '\bo\(n\^?2\)'
+      - '\bmemory\b'
+      - '\bslow\b'
+      - '\bcache\b'
+      - '\bindex(?:es)?\b'
+      - '\bn\+1\b'
+      - '\bhot path\b'
+      - '\bthroughput\b'
+      - '\blatency\b'
+  - id: architecture
+    label: Architecture
+    keywords:
+      - '\barchitecture\b'
+      - '\bcoupling\b'
+      - '\blayer\b'
+      - '\babstraction\b'
+      - '\bdesign\b'
+      - '\binterface\b'
+      - '\bdependency\b'
+      - '\bmodular'
+      - '\bseparation of concerns\b'
+  - id: testing
+    label: Testing
+    keywords:
+      - '\btests?\b'
+      - '\btesting\b'
+      - '\bcoverage\b'
+      - '\bmocks?\b'
+      - '\bfixtures?\b'
+      - '\bassert'
+      - '\bflaky\b'
+      - '\bunit test\b'
+      - '\bintegration test\b'
+  - id: documentation
+    label: Documentation
+    keywords:
+      - '\bdoc(?:umentation|string|block)?\b'
+      - '\breadme\b'
+      - '\bcomment\b'
+      - '\bjsdoc\b'
+      - '\bchangelog\b'
+      - '\btypo\b'
+  - id: maintainability
+    label: Maintainability
+    keywords:
+      - '\bduplicat'
+      - '\bcomplex'
+      - '\brefactor\b'
+      - '\bdead code\b'
+      - '\bnaming\b'
+      - '\bunused\b'
+      - '\bmagic number\b'
+      - '\bconsistency\b'
+  - id: style
+    label: Style
+    keywords:
+      - '\bstyle\b'
+      - '\blint\b'
+      - '\bformat'
+      - '\bnit\b'
+      - '\bwhitespace\b'
+      - '\bprettier\b'
+      - '\beslint\b'
+severity:
+  - id: critical
+    patterns: ['\bcritical\b', '\bblocker\b', '\bdata loss\b', '\bsecurity\b', '\bremote code execution\b', '\brce\b', '\bproduction outage\b']
+  - id: high
+    patterns: ['\bhigh\b', '\bmajor\b', '\bsevere\b', '\bmust fix\b', '\bbreaking\b']
+  - id: low
+    patterns: ['\bnit\b', '\bminor\b', '\boptional\b', '\bsuggestion\b', '\bstyle\b', '\bconsider\b']
+defaultSeverity: medium
+styleCategorySeverity: low
+findingIndicator: '\b(?:bug|issue|error|security|vulnerab|null|race|performance|should|consider|suggest|fix|missing|incorrect|wrong|leak|deprecated|breaking|test|coverage)\b'
+actionableIndicator: '\b(?:bug|issue|error|security|vulnerab|null|race|performance|should|consider|suggest|fix|missing|incorrect|wrong|leak|deprecated|breaking|test|coverage|restore|revert|remove|drop|authoriz|must|need|fail|break|crash|regression)\b'
+prCommentMinChars: 40
+reviewSummaryMinChars: 20
+rejectionPhrases:
+  - "won'?t fix"
+  - '\bnot a bug\b'
+  - '\bfalse positive\b'
+  - '\bby design\b'
+  - '\bintentional(?:ly)?\b'
+  - '\bdisagree\b'
+  - '\bnot applicable\b'
+  - '\bn/a\b'
+  - '\bno change needed\b'
+  - '\balready handled\b'
+  - '\bout of scope\b'
+acceptancePhrases:
+  - '\bfixed\b'
+  - '\baddressed\b'
+  - '\bupdated\b'
+  - '\bdone\b'
+  - '\bapplied\b'
+  - '\bresolved\b'
+negatedAcceptance:
+  - '\b(?:not|isn''?t|wasn''?t|never|yet)\s+(?:been\s+)?(?:fixed|addressed|resolved|updated|done|applied)\b'
+  - '\bno\s+(?:fix|change)\b'
+bugLabel: 'bug|defect|incident|regression|outage|sev[0-9-]'
+deployWorkflow: 'deploy|release|publish|production|prod|\bcd\b'
+incidentLabel: 'incident|outage|sev[0-9-]'
+failedConclusion: 'failure|timed_out|startup_failure'
+testLikeWorkflow: 'test|ci|build|lint'
+paths:
+  test:
+    - '(?:^|/)(?:test|tests|spec|specs|__tests__|e2e|integration-tests?)(?:/|$)'
+    - '\.(?:test|spec|e2e)\.[a-z0-9]+$'
+    - '(?:^|/)test_[^/]+\.py$'
+    - '_test\.(?:go|py|rb|exs?)$'
+    - '(?:test|tests)\.(?:java|kt|cs|php)$'
+    - pattern: '[^/]IT\.(?:java|kt|cs|php)$'
+      sensitive: true
+    - '\.feature$'
+  mock:
+    - '(?:^|/)(?:mocks?|__mocks__|stubs?|fakes?)(?:/|\.|$)'
+    - '\.mock\.[a-z0-9]+$'
+  fixture:
+    - '(?:^|/)(?:fixtures?|testdata|test-data|golden|snapshots?|__snapshots__)(?:/|\.|$)'
+  docs:
+    readme: '(?:^|/)readme(?:\.[a-z0-9]+)?$'
+    changelog: '(?:^|/)changelog|release-notes|releases?\.md$'
+    architecture: '(?:^|/)(?:architecture|adr|design|decisions?)(?:/|\.|$)'
+    onboarding: '(?:^|/)(?:contributing|onboarding|getting-started|development|setup)(?:/|\.|$)'
+    apiAny: ['(?:^|/)(?:openapi|swagger)(?:/|\.|$)']
+    apiAll: ['(?:^|/)docs?/', '(?:^|/)api(?:/|\.|$)']
+    other: ['(?:^|/)(?:docs?|documentation)/', '\.mdx?$']
+outcomeCredit:
+  accepted: 1
+  rejected: 0
+  unresolved: unresolvedCreditFactor
+  unknown: unresolvedCreditFactor / 2
+outcomeConfidence:
+  resolvedAndRejected: 0.7
+  resolvedAndFileChanged: 0.85
+  resolvedAndAcknowledged: 0.7
+  resolvedWithoutChange: 0.4
+  replyRejected: 0.6
+  fileChangedWhileOpen: 0.6
+  fileChangedNoThreadState: 0.45
+  replyAcknowledged: 0.55
+  stillOpen: 0.5
+  unknown: 0.2
+commentCountCap: 40
+adoptionMinAiPrs: 3
+adoptionThinConfidence: 0.3
+adoptionPercentile: 0.1
+adoptionPercentileConfidence: 0.55
+smallSampleAiPrs: 10
+smallSampleFindings: 10
+deliveryThinSide: 10
+monthsPerDay: 30.44
+inferredWindowMonthsMin: 1
+inferredWindowMonthsMax: 36
+defaultWindowMonths: 12

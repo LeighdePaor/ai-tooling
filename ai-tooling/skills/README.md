@@ -13,9 +13,9 @@ are read on demand, not pulled into every session.
 - **[`pr-summary`](pr-summary/SKILL.md)** — writes a PR summary for the current branch in this repo's dash-bullet house
   style, with a request/response sample for endpoint changes.
 - **[`ai-roi-audit`](ai-roi-audit/SKILL.md)** — attributes coding and review activity to AI agents, then estimates the
-  engineering, review, testing, documentation and defect-prevention value they displaced. Reports carry evidence,
-  assumptions, confidence scores and an explicit "what this does not prove" section. Read-only collection from git and
-  `gh`, or offline from a cached export.
+  engineering, review, testing, documentation and defect-prevention value they displaced by the formulas in the skill.
+  Reports carry evidence, assumptions, confidence scores and an explicit "what this does not prove" section. Read-only
+  collection from git and `gh`, or from a saved evidence file.
 - **[`grill-me`](grill-me/SKILL.md)** — interviews the user with clarifying questions until reaching a common
   understanding of a request.
 - **[`gradle-verify`](gradle-verify/SKILL.md)** — runs a Gradle build/test/coverage cycle quietly and reports a terse
@@ -33,9 +33,9 @@ are read on demand, not pulled into every session.
 - **[`signin`](signin/SKILL.md)** — loads durable repository memory (`project-context.md`) and active session memory
   (the current branch's `handover.md`) from `ai-tooling/work/handover/` so an incoming agent understands the project and current session
   state in seconds, while minimising file scanning and token consumption. Read-only.
-- **[`acp`](acp/SKILL.md)** — defines ACP/1, a compact, model-agnostic agent-to-agent envelope
-  layered on the A2A protocol (v1.0.0): short-key headers, a normative ACP-to-A2A mapping, and
-  token-efficiency rules, with schemas and scripts to validate and convert messages.
+- **[`acp`](acp/SKILL.md)** — sends ACP/1 as one status line: a wake code (`DONE`, `STAT`, `BLK`,
+  `ASK`, `FAIL`), a task id, and at most twelve words. `STAT` does not wake the receiver. The
+  schema is [`acp/SCHEMA.md`](acp/SCHEMA.md).
 - **[`signoff`](signoff/SKILL.md)** — persists AI-to-AI session continuity under `ai-tooling/work/handover/` and stages
   it for commit, so the next developer or agent running [`signin`](signin/SKILL.md) can resume work without scanning
   the repository. Templates: [`handover.md`](../templates/handover.md),
