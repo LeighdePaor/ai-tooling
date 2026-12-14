@@ -16,8 +16,8 @@
 ## Technology Stack
 
 - PowerShell 7+ (`pwsh`) for repository automation and the GitHub review pipeline.
-- Node.js ESM (`.mjs`) for skill tooling; tests use the built-in `node --test` runner.
-- Markdown for instructions, skills, agents and docs; GitHub Actions for CI.
+- Markdown and YAML for skills. `ai-roi-audit` and `acp` are instruction files, not programs.
+- Markdown for instructions, agents and docs; GitHub Actions for CI.
 
 ## Architecture Overview
 
@@ -36,8 +36,8 @@ No compiled build. Validation is `ai-tooling/scripts/validate-ai-tooling.ps1`, w
 
 ## Test Process
 
-- JavaScript skills: run `node --test test` from the skill's `scripts/` directory (the `ai-roi-audit` suite currently has 80 tests).
 - PowerShell: parse/run the affected script; `work/tools/actionlint/actionlint.exe` is the vendored workflow linter.
+- Instruction-only skill changes (`ai-roi-audit`, `acp`) have no test runner. Check them by reading the formulas against a known input.
 - Markdown-only changes need no validation unless a documentation test exists.
 
 ## Deployment Process
@@ -54,15 +54,15 @@ TBD (not yet verified). Changes merge to `main` through pull requests; the AI re
 ## External Dependencies
 
 - GitHub CLI (`gh`) and Git for collection and review automation.
-- Node.js for the `.mjs` tooling.
-- Vendored `actionlint` binary/docs under the gitignored root `work/tools/actionlint/` for local workflow linting.
+- Vendored `actionlint` binary/docs under `work/tools/actionlint/` for local workflow linting.
 
 ## Important Locations
 
 - `ai-tooling/instructions.md` — the index every AI surface reads first.
 - `ai-tooling/work/handover/` and `ai-tooling/work/plans/backlog.md` — the only committed parts of `ai-tooling/work/`.
 - `.github/scripts/lib/ReviewPipeline.psm1` — shared review-pipeline module.
-- `ai-tooling/skills/ai-roi-audit/scripts/` — ROI audit CLI and library.
+- `ai-tooling/skills/ai-roi-audit/` — ROI audit procedure (`SKILL.md`, `FORMULAS.md`, `COLLECTION.md`, and the YAML tables).
+- `ai-tooling/skills/acp/SCHEMA.md` — the one-line agent status schema.
 
 ## Architectural Constraints
 
@@ -72,7 +72,6 @@ TBD (not yet verified). Changes merge to `main` through pull requests; the AI re
 
 ## Frequently Used Commands
 
-- `node --test test` (from a skill's `scripts/` directory) — run that skill's JS tests.
 - `pwsh ai-tooling/scripts/validate-ai-tooling.ps1` — validate the instruction index.
 - `gh pr checks <n> --repo LeighdePaor/ai-tooling` — inspect PR check status.
 - `git status -sb`, `git rev-parse --short HEAD` — signoff metadata.
