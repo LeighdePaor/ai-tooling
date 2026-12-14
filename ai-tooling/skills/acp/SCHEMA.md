@@ -94,7 +94,7 @@ Reject the line when any check fails. This list is the check. Do not run a valid
 - `CODE` is one of the five, uppercase.
 - `id` is present and contains no spaces.
 - The body has 1 to 12 words, counted by splitting on whitespace and dropping empty pieces.
-- The body contains no line break. The receiver reads the first line only, so a break would drop the rest.
+- The message contains no line break, including the code, the id, the body, and the trailer. The receiver reads the first line only, so a break would drop the rest.
 - The body does not contain ` | `. A trailer, when present, starts at the first ` | `.
 - Each trailer token is `key=value`, with a non-empty key, a non-empty value, and no spaces inside the value. A key appears at most once. A duplicate key rejects the line.
 - `sev`, when present, is `C`, `H`, `M`, `L`, or `I`.
@@ -113,7 +113,7 @@ Do not use it for human chat, for tool calls, or as a network server. When a pee
 | --- | --- |
 | `ASK` that opens a task | `SendMessage`, role `ROLE_USER`, body as the text part. `ctx` is `contextId`. `ref` is `referenceTaskIds`. |
 | `STAT` | `TaskStatusUpdateEvent` |
-| `DONE` | `TaskStatusUpdateEvent` with state `TASK_STATE_COMPLETED` and final true, plus `TaskArtifactUpdateEvent` for the body; `sev` goes in artifact metadata |
+| `DONE` | `TaskArtifactUpdateEvent` for the body first (`sev` in artifact metadata), then `TaskStatusUpdateEvent` with state `TASK_STATE_COMPLETED` and no `final` field. v1 closes the stream on that terminal state. |
 | `BLK` | `CancelTask` only when the body is exactly `cancel`; otherwise a blocked status |
 | `ASK` with `need=auth` | task state `TASK_STATE_AUTH_REQUIRED` |
 | `ASK` on a task that is already open | task state `TASK_STATE_INPUT_REQUIRED` |
