@@ -215,7 +215,7 @@ Issue and pull-request table figures, beside the value models and not added into
 ### Roll-up
 
 ```text
-totalValue = engineering + review + testing + documentation + defect + delivery
+totalValue = engineering + review + testing + documentation + defectPrevention + delivery
 netBenefit = totalValue - aiToolCost          only when cost is not null
 roiMultiple = totalValue / aiToolCost         only when cost > 0
 roiPercentage = (netBenefit / aiToolCost) * 100    only when cost > 0
