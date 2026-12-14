@@ -28,17 +28,17 @@ collection:
       count: 0
   warnings: []
   counts:
-    pullRequests: 0
-    reviews: 0
-    reviewComments: 0
-    issueComments: 0
-    issues: 0
-    discussions: 0
-    commits: 0
-    releases: 0
-    workflowRuns: 0
-    contributors: 0
-    reviewThreads: 0
+    pullRequests: "{{PR_COUNT}}"
+    reviews: "{{REVIEW_COUNT}}"
+    reviewComments: "{{REVIEW_COMMENT_COUNT}}"
+    issueComments: "{{ISSUE_COMMENT_COUNT}}"
+    issues: "{{ISSUE_COUNT}}"
+    discussions: "{{DISCUSSION_COUNT}}"
+    commits: "{{COMMIT_COUNT}}"
+    releases: "{{RELEASE_COUNT}}"
+    workflowRuns: "{{WORKFLOW_RUN_COUNT}}"
+    contributors: "{{CONTRIBUTOR_COUNT}}"
+    reviewThreads: "{{REVIEW_THREAD_COUNT}}"
 attribution:
   summary:
     pullRequestsAnalyzed: 0

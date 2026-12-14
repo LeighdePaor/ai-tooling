@@ -31,7 +31,7 @@ ACP/1 is one text line between agents. The normative schema is [`SCHEMA.md`](SCH
 # apply
 
 1. Read [`SCHEMA.md`](SCHEMA.md).
-2. Send exactly one line: code, task id, then 12 words or fewer.
+2. Send exactly one line: code, task id, then 1 to 12 words.
 3. Add a trailer only for a field the channel does not already know.
 4. Wake the receiver on `FAIL`, `BLK`, `ASK`, and `DONE`. Do not wake on `STAT`.
 5. Check the line against the checklist in `SCHEMA.md` before sending. Reject a line that fails it.
