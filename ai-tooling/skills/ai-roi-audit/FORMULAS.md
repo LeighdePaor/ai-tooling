@@ -23,7 +23,7 @@ Stop and list every error. Do not estimate from an invalid configuration.
 - Testing and documentation calibration factors are from 0 to 1. Each doc-type hour is zero or positive.
 - `deliveryModel.enabled` is boolean. `minSampleSize` is positive. Its calibration factor is from 0 to 1.
 - The five confidence weights are positive and there are no other weight keys. Always normalise them before scoring: divide each by the largest, sum those scaled weights, then divide each scaled weight by that sum. If the largest is not positive, keep the defaults. Warn when the raw sum differs from 1 by more than 0.01.
-- Each cap is from 0 to 100. `privacy.includeHumanIdentities` is boolean. `maintainerMergeThreshold`, `output.reportsDir`, and `output.historyLimit` are present and valid (`output.historyLimit` positive, `output.reportsDir` a non-empty string). `output.writeHistory` is boolean.
+- Each cap is from 0 to 100. `privacy.includeHumanIdentities` is boolean. `maintainerMergeThreshold` is a positive number. `output.reportsDir` and `output.historyLimit` are present and valid (`output.historyLimit` positive, `output.reportsDir` a non-empty string). `output.writeHistory` is boolean.
 
 ### Blended rate
 
@@ -129,7 +129,7 @@ hours = categoryHours * severityMultiplier * credit * confidence
 defectValue = severityValue * defectProbability(category) * credit * confidence * boost
 ```
 
-`boost` is `linkedDefectBoost` when a bug-labelled issue (label or title matches `bugLabel`) cites that pull request or the finding's full path, else 1. A pull-request citation is `#` plus the number and then a non-digit or the end of the text, so `#12` matches at the end and does not match inside `#123`. A path link is an exact repository-relative path. `test/src/a.ts` does not link a finding on `src/a.ts`. Before comparing, strip one trailing `:line` and an optional `:column` (`:\d+(?::\d+)?`), then trailing dots and colons, so `src/a.ts:10:20` matches `src/a.ts`.
+`boost` is `linkedDefectBoost` when a bug-labelled issue (label or title matches `bugLabel`) cites that pull request or the finding's full path, else 1. A pull-request citation is `#` plus the number, then a word boundary: the end of the text, or a character that is not a letter, digit, or underscore. `#12` and `#12.` match. `#123` and `#12abcd` do not. A path link is an exact repository-relative path. `test/src/a.ts` does not link a finding on `src/a.ts`. Before comparing, strip one trailing `:line` and an optional `:column` (`:\d+(?::\d+)?`), then trailing dots and colons, so `src/a.ts:10:20` matches `src/a.ts`.
 
 Round hours and defect value to 2 decimals.
 
@@ -287,6 +287,6 @@ Assumptions to include: the blended rate and currency; the leverage cap and cali
 
 Next steps: if tool cost is null, say to configure it; if caps fired, name them; treat a low-confidence category as a hypothesis; re-run after more AI-assisted pull requests and append history.
 
-The configuration hash is the SHA-256 hex of the effective merged configuration (defaults after the user's overlay) in canonical JSON: object keys sorted recursively, UTF-8, no insignificant whitespace. That digest is `configHash` in the report and the configuration hash in history. The other hash is `evidenceSha256` from [`COLLECTION.md`](COLLECTION.md).
+The configuration hash is the SHA-256 hex of the effective merged configuration (defaults after the user's overlay) in canonical JSON: object keys sorted recursively, UTF-8, no insignificant whitespace. Serialize as `JSON.stringify` does: no space after `:` or `,`; strings keep non-ASCII characters as themselves (do not write `\u00e9` for `é`) and escape only `"`, `\`, and U+0000–U+001F; numbers use the shortest plain form (`1`, not `1.0`). That digest is `configHash` in the report and the configuration hash in history. The other hash is `evidenceSha256` from [`COLLECTION.md`](COLLECTION.md).
 
 History, when `output.writeHistory` is true: append one entry to `.ai-roi-history.yaml` under the reports directory and keep the last `output.historyLimit` entries. Fields: run id, time, repository, mode, both hashes, confidence score and band, total hours, total value, tool cost, multiple, percentage, and hours plus value per category. If an older `.ai-roi-history.json` is the only history, read its entries once and continue in the YAML file. Do not overwrite a history file you cannot read.
