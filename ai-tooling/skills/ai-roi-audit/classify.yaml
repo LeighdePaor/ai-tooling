@@ -192,7 +192,7 @@ adoptionPercentileConfidence: 0.55
 smallSampleAiPrs: 10
 smallSampleFindings: 10
 deliveryThinSide: 10
-monthsPerDay: 30.44
+daysPerMonth: 30.44
 inferredWindowMonthsMin: 1
 inferredWindowMonthsMax: 36
 defaultWindowMonths: 12
