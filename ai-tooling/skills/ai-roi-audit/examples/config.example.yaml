@@ -1,0 +1,39 @@
+# Optional overlay. Copy to ai-roi-audit.config.yaml and edit. Omitted keys
+# keep the values in ../defaults.yaml. Amounts are list prices in currency.
+# An empty tools list withholds the ROI multiple.
+repository:
+  owner: example-org
+  name: example-repo
+currency: USD
+since: null
+adoptionDate: null
+aiToolCosts:
+  period: monthly
+  monthsInWindow: 6
+  tools:
+    - id: copilot
+      label: GitHub Copilot Business (10 seats)
+      amount: 190
+      currency: USD
+    - id: cursor
+      label: Cursor Business (5 seats)
+      amount: 200
+      currency: USD
+    - id: greptile
+      label: Greptile
+      amount: 30
+      currency: USD
+    - id: gemini
+      label: Gemini Code Assist
+      amount: 19
+      currency: USD
+deliveryModel:
+  enabled: true
+  minSampleSize: 2
+  calibrationFactor: 0.5
+privacy:
+  includeHumanIdentities: false
+output:
+  reportsDir: .ai-tooling/reports/ai-roi-audit
+  writeHistory: true
+  historyLimit: 100

@@ -1,0 +1,238 @@
+# Agent registry and attribution weights. Patterns are case-insensitive
+# regular expressions unless sensitive is true. Apply only the agents whose
+# roles include the activity being classified (coding or review).
+maxAttributionConfidence: 0.95
+minPrAgentConfidence: 0.35
+humanWeakCap: 0.3
+assistanceClaimMaxGap: 60
+evidenceWeights:
+  botAccount: 0.30
+  login: 0.75
+  name: 0.40
+  emailDomain: 0.50
+  commitMarker: 0.55
+  coAuthorTrailer: 0.60
+  prBodyMarker: 0.45
+  prBodyAssistance: 0.70
+  reviewMarker: 0.50
+  workflowMarker: 0.45
+  unknownBot: 0.20
+  aiLikeName: 0.20
+weakEvidenceTypes:
+  - login
+  - name
+  - aiLikeName
+  - prBodyMarker
+  - reviewMarker
+  - emailDomain
+assistanceClaim: '\b(?:generated|written|created|authored|implemented|built|made)\s+(?:by|with)\b'
+aiLikeName: '\b(ai|copilot|claude|cursor|codex|grok|gemini|aider|cline|openhands|devin|agent)\b'
+botLogin: '\[bot\]$'
+automatedLogin: '(?:^|[-_.])(bot|automation|automated|ci)(?:[-_.]|$)'
+manualQa:
+  - 'manual(?:ly)? (?:test|verify|check|qa)'
+  - '\bqa\b'
+  - 'tested on'
+  - '\breproduced\b'
+  - 'smoke test'
+  - 'on (?:a|the) (?:device|emulator)'
+releaseKeywords:
+  - release
+  - deploy
+  - publish
+  - ship
+generic:
+  review:
+    id: custom-review-bot
+    label: Custom review bot
+    vendor: Unknown
+    roles: [review]
+  coding:
+    id: unknown-coding-bot
+    label: Unknown coding bot
+    vendor: Unknown
+    roles: [coding]
+agents:
+  - id: grok-build
+    label: Grok Build
+    vendor: xAI
+    roles: [coding]
+    logins: ['grok[-_.]?build']
+    names: ['grok build']
+    commitMarkers: ['grok build', 'co-authored-by:\s*grok']
+    prBodyMarkers: ['grok build']
+  - id: grok-code
+    label: Grok Code
+    vendor: xAI
+    roles: [coding]
+    logins: ['grok[-_.]?code', '^grok(?:\[bot\])?$']
+    names: ['grok code']
+    commitMarkers: ['grok code', 'generated (?:by|with) grok']
+    prBodyMarkers: ['grok code']
+  - id: cursor-agent
+    label: Cursor Agent
+    vendor: Cursor
+    roles: [coding]
+    logins: ['cursor[-_.]?agent', '^cursor(?:\[bot\])?$']
+    names: ['cursor agent']
+    commitMarkers: ['made[- ]with:?\s*cursor', 'cursor agent']
+    prBodyMarkers: ['cursor agent']
+  - id: cursor-composer
+    label: Cursor Composer
+    vendor: Cursor
+    roles: [coding]
+    logins: ['cursor[-_.]?composer']
+    names: ['cursor composer']
+    commitMarkers: ['cursor composer', 'composer \(cursor\)']
+    prBodyMarkers: ['cursor composer']
+  - id: cursor-background-agent
+    label: Cursor Background Agent
+    vendor: Cursor
+    roles: [coding]
+    logins: ['cursor[-_.]?background']
+    names: ['cursor background']
+    commitMarkers: ['cursor background agent']
+    prBodyMarkers: ['cursor background agent']
+  - id: subq-savant
+    label: SubQ Savant
+    vendor: SubQ
+    roles: [coding]
+    logins: ['subq']
+    names: ['subq savant']
+    commitMarkers: ['subq savant', 'co-authored-by:\s*subq']
+    prBodyMarkers: ['subq savant']
+  - id: github-copilot
+    label: GitHub Copilot
+    vendor: GitHub
+    roles: [coding]
+    logins: ['copilot']
+    names: ['github copilot', '\bcopilot\b']
+    commitMarkers: ['co-authored-by:\s*copilot', 'generated (?:by|with) copilot', 'copilot-swe-agent']
+    prBodyMarkers: ['copilot']
+    workflowMarkers: ['copilot']
+  - id: claude-code
+    label: Claude Code
+    vendor: Anthropic
+    roles: [coding]
+    logins: ['claude(?![-_.]?code[-_.]?action)', 'anthropic']
+    names: ['claude code(?! action)']
+    commitMarkers: ['generated with \[claude code\]', 'co-authored-by:\s*claude(?! code action)', 'claude\.ai/code']
+    prBodyMarkers: ['claude code(?! action)']
+  - id: claude-code-action
+    label: Claude Code Action
+    vendor: Anthropic
+    roles: [coding]
+    logins: ['claude-code-action']
+    names: ['claude code action']
+    commitMarkers: ['claude code action']
+    prBodyMarkers: ['claude code action']
+    workflowMarkers: ['claude-code-action']
+  - id: openhands
+    label: OpenHands
+    vendor: All Hands AI
+    roles: [coding]
+    logins: ['openhands', 'all-hands']
+    names: ['openhands']
+    commitMarkers: ['openhands']
+    prBodyMarkers: ['openhands']
+  - id: openclaw
+    label: OpenClaw
+    vendor: OpenClaw
+    roles: [coding]
+    logins: ['openclaw']
+    names: ['openclaw']
+    commitMarkers: ['openclaw']
+    prBodyMarkers: ['openclaw']
+  - id: cline
+    label: Cline
+    vendor: Cline
+    roles: [coding]
+    logins: ['\bcline\b']
+    names: ['\bcline\b']
+    commitMarkers: ['co-authored-by:\s*cline', 'generated (?:by|with) cline', 'made with cline']
+    prBodyMarkers: ['\bcline\b']
+  - id: aider
+    label: Aider
+    vendor: Aider
+    roles: [coding]
+    logins: ['\baider\b']
+    names: ['\baider\b']
+    commitMarkers: ['^aider:', 'co-authored-by:\s*aider', 'aider: ']
+    prBodyMarkers: ['\baider\b']
+  - id: codex
+    label: Codex
+    vendor: OpenAI
+    roles: [coding]
+    logins: ['codex', 'openai-codex']
+    names: ['\bcodex\b']
+    commitMarkers: ['co-authored-by:\s*codex', 'generated (?:by|with) codex', 'codex-cli']
+    prBodyMarkers: ['\bcodex\b']
+  - id: gemini-code-assist
+    label: Gemini Code Assist
+    vendor: Google
+    roles: [coding]
+    logins: ['gemini-code-assist']
+    names: ['gemini code assist']
+    commitMarkers: ['gemini code assist']
+    prBodyMarkers: ['gemini code assist']
+    workflowMarkers: ['gemini']
+  - id: gemini-review
+    label: Gemini Review
+    vendor: Google
+    roles: [review]
+    logins: ['gemini-code-assist', 'gemini[-_.]?review']
+    names: ['gemini']
+    reviewMarkers: ['gemini code assist', 'gemini review']
+    workflowMarkers: ['gemini']
+  - id: greptile
+    label: Greptile
+    vendor: Greptile
+    roles: [review]
+    logins: ['greptile']
+    names: ['greptile']
+    reviewMarkers: ['greptile']
+  - id: copilot-review
+    label: Copilot Review
+    vendor: GitHub
+    roles: [review]
+    logins: ['copilot-pull-request-reviewer', 'copilot[-_.]?review', 'copilot']
+    names: ['copilot']
+    reviewMarkers: ['copilot review', 'github copilot']
+    workflowMarkers: ['copilot']
+  - id: coderabbit
+    label: CodeRabbit
+    vendor: CodeRabbit
+    roles: [review]
+    logins: ['coderabbit']
+    names: ['coderabbit']
+    reviewMarkers: ['coderabbit']
+  - id: sonarcloud
+    label: SonarCloud
+    vendor: SonarSource
+    roles: [review]
+    logins: ['sonarcloud']
+    names: ['sonarcloud']
+    reviewMarkers: ['sonarcloud']
+    workflowMarkers: ['sonarcloud']
+  - id: sonarqube
+    label: SonarQube
+    vendor: SonarSource
+    roles: [review]
+    logins: ['sonarqube', 'sonar-qube']
+    names: ['sonarqube']
+    reviewMarkers: ['sonarqube']
+    workflowMarkers: ['sonarqube|sonar-scanner']
+  - id: claude-review
+    label: Claude Review
+    vendor: Anthropic
+    roles: [review]
+    logins: ['claude', 'anthropic']
+    names: ['claude']
+    reviewMarkers: ['claude review', 'claude code']
+  - id: openai-review
+    label: OpenAI Reviewer
+    vendor: OpenAI
+    roles: [review]
+    logins: ['openai', 'chatgpt', 'codex-connector']
+    names: ['openai', 'chatgpt']
+    reviewMarkers: ['openai', 'chatgpt']
