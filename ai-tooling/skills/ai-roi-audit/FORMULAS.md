@@ -2,7 +2,7 @@
 
 Follow this order. Numbers come from [`defaults.yaml`](defaults.yaml) after the user's overlay is merged. Patterns come from [`agents.yaml`](agents.yaml) and [`classify.yaml`](classify.yaml). Evidence rules are in [`COLLECTION.md`](COLLECTION.md).
 
-Round a finite number half away from zero to the stated decimals. A non-finite input rounds to 0. Clamp a non-finite input to the lower bound. Median: sort ascending; the middle value when the count is odd; the mean of the two middle values when even; 0 when empty, except lead time, which is null when no sample is valid. A month is `days / 30.44`.
+Round a finite number half away from zero to the stated decimals. A non-finite input rounds to 0. Clamp a non-finite input to the lower bound. Median: sort ascending; the middle value when the count is odd; the mean of the two middle values when even; 0 when empty, except lead time, which is null when no sample is valid. A month is `days / daysPerMonth` (`30.44` in `classify.yaml`).
 
 `deliveryModel.deploymentValueHours` is stored and unused. Do not apply it.
 
@@ -251,7 +251,7 @@ Overall score is `100 * sum(factorScore * normalisedWeight)`. Then apply every c
 | `offlineLimited` | mode is `offline` and any source has `ok: false` |
 | `smallSample` | AI-attributed pull requests are below `smallSampleAiPrs`, or reviews plus review comments plus actionable conversation comments are below `smallSampleFindings` |
 
-Actionable conversation comments use the conversation-comment finding test. Publish the score to 1 decimal, and never above the tightest applied cap: if rounding would pass the cap, floor to 1 decimal. Bands: high at or above 75, medium at or above 50, low at or above 25, otherwise very low. Explain every cap and every factor below 0.6.
+Actionable conversation comments use the conversation-comment finding test. Publish the score to 1 decimal, and never above the tightest applied cap: if rounding would pass the cap, floor to 1 decimal. Bands: high at or above 75, medium at or above 50, low at or above 25, otherwise very low. Explain every applied cap and every factor below 0.6.
 
 Per-estimate confidence renormalises these weights over the factors that exist, times 100, to 1 decimal:
 
