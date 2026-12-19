@@ -1,0 +1,340 @@
+# Machine-readable audit result. Fill every placeholder from the formulas.
+# Write YAML. Do not invent a second shape.
+# Replace {{TOKEN}} with the computed value. A number, boolean, or null stays
+# unquoted, as with the counts below. A string placeholder is already quoted.
+# A list shows one item: repeat it per row, or write [] when there are none.
+# A map shows one key: repeat it per key, or write {} when there are none.
+# Where a formula withholds a figure, write null rather than 0.
+schemaVersion: "{{SCHEMA_VERSION}}"
+toolVersion: "{{TOOL_VERSION}}"
+run:
+  runId: "{{RUN_ID}}"
+  generatedAt: "{{GENERATED_AT}}"
+  evidenceSha256: "{{EVIDENCE_SHA256}}"
+  configHash: "{{CONFIG_SHA256}}"
+  configPath: "{{CONFIG_PATH}}"
+  mode: "{{MODE}}"
+repository:
+  owner: "{{OWNER}}"
+  name: "{{NAME}}"
+  fullName: "{{FULL_NAME}}"
+  createdAt: "{{CREATED_AT}}"
+  defaultBranch: "{{DEFAULT_BRANCH}}"
+  primaryLanguage: "{{PRIMARY_LANGUAGE}}"
+  languages:
+    "{{LANGUAGE}}": {{LANGUAGE_BYTES}}
+  # true, false, or null when the visibility was not collected.
+  isPrivate: {{IS_PRIVATE}}
+collection:
+  mode: "{{MODE}}"
+  collectedAt: "{{COLLECTED_AT}}"
+  # null, or a quoted ISO-8601 timestamp.
+  since: {{SINCE}}
+  sources:
+    - source: "{{SOURCE}}"
+      ok: {{SOURCE_OK}}
+      count: {{SOURCE_COUNT}}
+  warnings:
+    - "{{WARNING}}"
+  counts:
+    # Unquoted integers. Replace the token with the number; do not quote it.
+    pullRequests: {{PR_COUNT}}
+    reviews: {{REVIEW_COUNT}}
+    reviewComments: {{REVIEW_COMMENT_COUNT}}
+    issueComments: {{ISSUE_COMMENT_COUNT}}
+    issues: {{ISSUE_COUNT}}
+    discussions: {{DISCUSSION_COUNT}}
+    commits: {{COMMIT_COUNT}}
+    releases: {{RELEASE_COUNT}}
+    workflowRuns: {{WORKFLOW_RUN_COUNT}}
+    contributors: {{CONTRIBUTOR_COUNT}}
+    reviewThreads: {{REVIEW_THREAD_COUNT}}
+attribution:
+  summary:
+    pullRequestsAnalyzed: {{PR_ANALYZED}}
+    pullRequestsWithCodingAgent: {{PR_WITH_CODING_AGENT}}
+    pullRequestsWithReviewAgent: {{PR_WITH_REVIEW_AGENT}}
+    distinctAgents: {{DISTINCT_AGENTS}}
+    meanAttributionConfidence: {{MEAN_ATTRIBUTION_CONFIDENCE}}
+  agents:
+    - agentId: "{{AGENT_ID}}"
+      label: "{{AGENT_LABEL}}"
+      vendor: "{{AGENT_VENDOR}}"
+      roles:
+        - "{{AGENT_ROLE}}"
+      pullRequests: {{AGENT_PR_COUNT}}
+      maxConfidence: {{AGENT_MAX_CONFIDENCE}}
+  commitAttribution:
+    commitsAnalyzed: {{COMMITS_ANALYZED}}
+    aiAttributedCommits: {{AI_ATTRIBUTED_COMMITS}}
+    meanConfidence: {{COMMIT_MEAN_CONFIDENCE}}
+    agents:
+      - agentId: "{{COMMIT_AGENT_ID}}"
+        label: "{{COMMIT_AGENT_LABEL}}"
+        vendor: "{{COMMIT_AGENT_VENDOR}}"
+        commits: {{COMMIT_AGENT_COUNT}}
+        maxConfidence: {{COMMIT_AGENT_MAX_CONFIDENCE}}
+  unknownAgents:
+    - agentId: "{{UNKNOWN_AGENT_ID}}"
+      label: "{{UNKNOWN_AGENT_LABEL}}"
+      vendor: "{{UNKNOWN_AGENT_VENDOR}}"
+      role: "{{UNKNOWN_AGENT_ROLE}}"
+      confidence: {{UNKNOWN_AGENT_CONFIDENCE}}
+      occurrences: {{UNKNOWN_AGENT_OCCURRENCES}}
+      reasons:
+        - "{{UNKNOWN_AGENT_REASON}}"
+  humanRoles:
+    summary:
+      humanReviewers: {{HUMAN_REVIEWERS}}
+      maintainers: {{MAINTAINERS}}
+      owners: {{OWNERS}}
+      releaseApprovers: {{RELEASE_APPROVERS}}
+      manualQa: {{MANUAL_QA}}
+      codeownerTeams: {{CODEOWNER_TEAMS}}
+      totalHumans: {{TOTAL_HUMANS}}
+    # When privacy.includeHumanIdentities is true, add people: a list of
+    # { login, roles, mergedPrs, approvals, reviews, qaSignals }.
+findings:
+  summary:
+    aiFindings: {{AI_FINDINGS}}
+    aiAccepted: {{AI_ACCEPTED}}
+    aiRejected: {{AI_REJECTED}}
+    aiUnresolved: {{AI_UNRESOLVED}}
+    aiUnknown: {{AI_UNKNOWN}}
+    aiHours: {{AI_HOURS}}
+    aiDefectValue: {{AI_DEFECT_VALUE}}
+    humanFindings: {{HUMAN_FINDINGS}}
+    humanAccepted: {{HUMAN_ACCEPTED}}
+    # Percents to 1 decimal, or null when the denominator is 0.
+    humanValidationRate: {{HUMAN_VALIDATION_RATE}}
+    humanOverrideRate: {{HUMAN_OVERRIDE_RATE}}
+    aiAccuracyEstimate: {{AI_ACCURACY_ESTIMATE}}
+    aiAccuracyConfidence: "{{AI_ACCURACY_CONFIDENCE}}"
+  byAgent:
+    - sourceId: "{{FINDING_SOURCE_ID}}"
+      label: "{{FINDING_SOURCE_LABEL}}"
+      kind: "{{FINDING_SOURCE_KIND}}"
+      findings: {{FINDING_SOURCE_FINDINGS}}
+      accepted: {{FINDING_SOURCE_ACCEPTED}}
+      rejected: {{FINDING_SOURCE_REJECTED}}
+      unresolved: {{FINDING_SOURCE_UNRESOLVED}}
+      unknown: {{FINDING_SOURCE_UNKNOWN}}
+      hours: {{FINDING_SOURCE_HOURS}}
+      defectValue: {{FINDING_SOURCE_DEFECT_VALUE}}
+      acceptedRate: {{FINDING_SOURCE_ACCEPTED_RATE}}
+      meanConfidence: {{FINDING_SOURCE_MEAN_CONFIDENCE}}
+  items:
+    - id: "{{FINDING_ID}}"
+      pullRequestNumber: {{FINDING_PR_NUMBER}}
+      channel: "{{FINDING_CHANNEL}}"
+      path: "{{FINDING_PATH}}"
+      sourceId: "{{FINDING_SOURCE_ID}}"
+      sourceLabel: "{{FINDING_SOURCE_LABEL}}"
+      sourceKind: "{{FINDING_SOURCE_KIND}}"
+      category: "{{FINDING_CATEGORY}}"
+      severity: "{{FINDING_SEVERITY}}"
+      outcome: "{{FINDING_OUTCOME}}"
+      outcomeConfidence: {{FINDING_OUTCOME_CONFIDENCE}}
+      outcomeEvidence:
+        - "{{FINDING_OUTCOME_EVIDENCE}}"
+      credit: {{FINDING_CREDIT}}
+      confidence: {{FINDING_CONFIDENCE}}
+      hours: {{FINDING_HOURS}}
+      defectValue: {{FINDING_DEFECT_VALUE}}
+      linkedDefects:
+        - {{LINKED_DEFECT_ISSUE}}
+estimates:
+  engineering:
+    hours: {{ENGINEERING_HOURS}}
+    value: {{ENGINEERING_VALUE}}
+    perPullRequest:
+      - pullRequestNumber: {{ENGINEERING_PR_NUMBER}}
+        expectedManualHours: {{ENGINEERING_EXPECTED_HOURS}}
+        complexityInputs:
+          filesChanged: {{ENGINEERING_FILES_CHANGED}}
+          modules: {{ENGINEERING_MODULES}}
+          reviewCycles: {{ENGINEERING_REVIEW_CYCLES}}
+          commentCount: {{ENGINEERING_COMMENT_COUNT}}
+        codingConfidence: {{ENGINEERING_CODING_CONFIDENCE}}
+        reviewConfidence: {{ENGINEERING_REVIEW_CONFIDENCE}}
+        leverage: {{ENGINEERING_LEVERAGE}}
+        leverageCapApplied: {{ENGINEERING_LEVERAGE_CAP_APPLIED}}
+        hoursSaved: {{ENGINEERING_HOURS_SAVED}}
+  review:
+    hours: {{REVIEW_HOURS}}
+    value: {{REVIEW_VALUE}}
+    findings: {{REVIEW_FINDINGS}}
+    accepted: {{REVIEW_ACCEPTED}}
+    rejected: {{REVIEW_REJECTED}}
+  testing:
+    hours: {{TESTING_HOURS}}
+    value: {{TESTING_VALUE}}
+    contributions:
+      - pullRequestNumber: {{TESTING_PR_NUMBER}}
+        testFiles: {{TESTING_TEST_FILES}}
+        mockFiles: {{TESTING_MOCK_FILES}}
+        fixtureFiles: {{TESTING_FIXTURE_FILES}}
+        confidence: {{TESTING_CONFIDENCE}}
+        hours: {{TESTING_CONTRIBUTION_HOURS}}
+  documentation:
+    hours: {{DOCUMENTATION_HOURS}}
+    value: {{DOCUMENTATION_VALUE}}
+    byType:
+      "{{DOC_TYPE}}": {{DOC_TYPE_HOURS}}
+    contributions:
+      - pullRequestNumber: {{DOC_PR_NUMBER}}
+        path: "{{DOC_PATH}}"
+        docType: "{{DOC_TYPE}}"
+        hours: {{DOC_CONTRIBUTION_HOURS}}
+  delivery:
+    hours: {{DELIVERY_HOURS}}
+    value: {{DELIVERY_VALUE}}
+    # null, or a quoted ISO-8601 timestamp.
+    adoptionDate: {{ADOPTION_DATE}}
+    adoptionBasis: "{{ADOPTION_BASIS}}"
+    adoptionConfidence: {{ADOPTION_CONFIDENCE}}
+    leadTime:
+      # null when that cohort has no valid sample.
+      beforeHours: {{LEAD_TIME_BEFORE}}
+      afterHours: {{LEAD_TIME_AFTER}}
+      reductionHours: {{LEAD_TIME_REDUCTION}}
+      beforeSamples: {{LEAD_TIME_BEFORE_SAMPLES}}
+      afterSamples: {{LEAD_TIME_AFTER_SAMPLES}}
+      reason: "{{REASON}}"
+    dora:
+      available: {{DORA_AVAILABLE}}
+      # null when no pull request has a valid created/merged pair.
+      leadTimeForChangesHours: {{DORA_LEAD_TIME_HOURS}}
+      # null when deploys do not span more than zero days.
+      deploymentFrequencyPerWeek: {{DORA_DEPLOY_FREQUENCY}}
+      # null when there are no completed deploys.
+      changeFailureRate: {{DORA_CHANGE_FAILURE_RATE}}
+      # null when no incident has a non-negative recovery time.
+      meanTimeToRecoveryHours: {{DORA_MTTR_HOURS}}
+      deployRuns: {{DORA_DEPLOY_RUNS}}
+      failedDeployRuns: {{DORA_FAILED_DEPLOY_RUNS}}
+      workflowRuns: {{DORA_WORKFLOW_RUNS}}
+      failedWorkflowRuns: {{DORA_FAILED_WORKFLOW_RUNS}}
+      testLikeRuns: {{DORA_TEST_LIKE_RUNS}}
+      failedTestRuns: {{DORA_FAILED_TEST_RUNS}}
+      incidentIssues: {{DORA_INCIDENT_ISSUES}}
+      beforeAfter:
+        # before and after are null when that side has no rows, and null
+        # entirely when there is no adoption date.
+        deployRuns:
+          before: {{DORA_DEPLOYS_BEFORE}}
+          after: {{DORA_DEPLOYS_AFTER}}
+        failedDeployRuns:
+          before: {{DORA_FAILED_DEPLOYS_BEFORE}}
+          after: {{DORA_FAILED_DEPLOYS_AFTER}}
+      notes:
+        - "{{DORA_NOTE}}"
+  defectPrevention:
+    hours: {{DEFECT_PREVENTION_HOURS}}
+    value: {{DEFECT_PREVENTION_VALUE}}
+    findings: {{DEFECT_PREVENTION_FINDINGS}}
+    humanComparisonValue: {{DEFECT_PREVENTION_HUMAN_COMPARISON}}
+    combinedReviewValue: {{DEFECT_PREVENTION_COMBINED_VALUE}}
+costs:
+  # null when no tool cost is configured; 0 when tools are configured at zero.
+  total: {{COSTS_TOTAL}}
+  currency: "{{CURRENCY}}"
+  basis: "{{COST_BASIS}}"
+  months: {{COSTS_MONTHS}}
+  breakdown:
+    - id: "{{COST_TOOL_ID}}"
+      label: "{{COST_TOOL_LABEL}}"
+      amount: {{COST_TOOL_AMOUNT}}
+      period: "{{COST_TOOL_PERIOD}}"
+      annualised: {{COST_TOOL_ANNUALISED}}
+      attributed: {{COST_TOOL_ATTRIBUTED}}
+  blendedHourlyRate: {{BLENDED_HOURLY_RATE}}
+  windowMonths: {{WINDOW_MONTHS}}
+roi:
+  # One row per category, in this order: engineering, review, testing,
+  # documentation, delivery, defectPrevention.
+  categories:
+    - id: "{{ROI_CATEGORY_ID}}"
+      label: "{{ROI_CATEGORY_LABEL}}"
+      hours: {{ROI_CATEGORY_HOURS}}
+      value: {{ROI_CATEGORY_VALUE}}
+  totalHours: {{TOTAL_HOURS}}
+  totalValue: {{TOTAL_VALUE}}
+  # null when no tool cost is configured.
+  aiToolCost: {{AI_TOOL_COST}}
+  # null when cost is null. When tools are configured at zero, this equals totalValue.
+  netBenefit: {{NET_BENEFIT}}
+  # null when cost is null or cost is 0.
+  roiMultiple: {{ROI_MULTIPLE}}
+  roiPercentage: {{ROI_PERCENTAGE}}
+  # true when cost is null.
+  grossValueOnly: {{GROSS_VALUE_ONLY}}
+confidence:
+  overall:
+    score: {{CONFIDENCE_SCORE}}
+    band: "{{CONFIDENCE_BAND_ID}}"
+    bandLabel: "{{CONFIDENCE_BAND_LABEL}}"
+    factors:
+      - id: "{{FACTOR_ID}}"
+        label: "{{FACTOR_LABEL}}"
+        score: {{FACTOR_SCORE}}
+        reason: "{{FACTOR_REASON}}"
+        weight: {{FACTOR_WEIGHT}}
+    capsApplied:
+      - cap: {{CAP_VALUE}}
+        reason: "{{CAP_REASON}}"
+    summary: "{{CONFIDENCE_SUMMARY}}"
+  estimates:
+    engineering:
+      score: {{ENGINEERING_CONFIDENCE_SCORE}}
+      band: "{{ENGINEERING_CONFIDENCE_BAND}}"
+      bandLabel: "{{ENGINEERING_CONFIDENCE_BAND_LABEL}}"
+      reasons:
+        - "{{ENGINEERING_CONFIDENCE_REASON}}"
+    review:
+      score: {{REVIEW_CONFIDENCE_SCORE}}
+      band: "{{REVIEW_CONFIDENCE_BAND}}"
+      bandLabel: "{{REVIEW_CONFIDENCE_BAND_LABEL}}"
+      reasons:
+        - "{{REVIEW_CONFIDENCE_REASON}}"
+    testing:
+      score: {{TESTING_CONFIDENCE_SCORE}}
+      band: "{{TESTING_CONFIDENCE_BAND}}"
+      bandLabel: "{{TESTING_CONFIDENCE_BAND_LABEL}}"
+      reasons:
+        - "{{TESTING_CONFIDENCE_REASON}}"
+    documentation:
+      score: {{DOCUMENTATION_CONFIDENCE_SCORE}}
+      band: "{{DOCUMENTATION_CONFIDENCE_BAND}}"
+      bandLabel: "{{DOCUMENTATION_CONFIDENCE_BAND_LABEL}}"
+      reasons:
+        - "{{DOCUMENTATION_CONFIDENCE_REASON}}"
+    defectPrevention:
+      score: {{DEFECT_PREVENTION_CONFIDENCE_SCORE}}
+      band: "{{DEFECT_PREVENTION_CONFIDENCE_BAND}}"
+      bandLabel: "{{DEFECT_PREVENTION_CONFIDENCE_BAND_LABEL}}"
+      reasons:
+        - "{{DEFECT_PREVENTION_CONFIDENCE_REASON}}"
+    delivery:
+      score: {{DELIVERY_CONFIDENCE_SCORE}}
+      band: "{{DELIVERY_CONFIDENCE_BAND}}"
+      bandLabel: "{{DELIVERY_CONFIDENCE_BAND_LABEL}}"
+      reasons:
+        - "{{DELIVERY_CONFIDENCE_REASON}}"
+assumptions:
+  - "{{ASSUMPTION}}"
+limitations:
+  - "{{LIMITATION}}"
+secondaryMetadata:
+  note: Metadata only. Never used to compute value.
+  pullRequests: {{SECONDARY_PR_COUNT}}
+  commits: {{SECONDARY_COMMIT_COUNT}}
+  contributors: {{SECONDARY_CONTRIBUTOR_COUNT}}
+  releases: {{SECONDARY_RELEASE_COUNT}}
+  # Write null. Lines of code, story points, and percent-AI never enter a value.
+  linesOfCode: {{LINES_OF_CODE}}
+  storyPoints: {{STORY_POINTS}}
+  percentAiWritten: {{PERCENT_AI_WRITTEN}}
+privacy:
+  humanIdentitiesIncluded: {{HUMAN_IDENTITIES_INCLUDED}}
+  aggregation: Human activity is aggregated into roles by default; no email addresses are collected or reported.

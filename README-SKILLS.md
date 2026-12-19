@@ -63,9 +63,9 @@ what you would reach for it for. Follow a link for the full instructions.
 
 ## Multi-agent communication
 
-- **[`acp`](ai-tooling/skills/acp/SKILL.md)** — defines and validates ACP/1, a compact
-  model-agnostic agent-to-agent envelope layered on the A2A protocol, and maps it to A2A JSON.
-  Use it when agents or frameworks must exchange tasks, updates and artifacts token-efficiently.
+- **[`acp`](ai-tooling/skills/acp/SKILL.md)** — sends ACP/1 as one status line between agents:
+  a wake code, a task id, and at most twelve words. Use it when agents must exchange a task,
+  a progress note, a blocker, a question, a result, or a failure without a JSON envelope.
 
 ## Authoring the tooling
 

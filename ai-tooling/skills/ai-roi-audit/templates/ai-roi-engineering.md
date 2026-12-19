@@ -33,9 +33,60 @@
 | Contributors | {{CONTRIBUTOR_COUNT}} |
 | Review threads | {{REVIEW_THREAD_COUNT}} |
 
+**Collection warnings:**
+
+- {{WARNING}}
+
+**Workspace metadata (secondary — never used to compute value):**
+
+| Metric | Value |
+| --- | --- |
+| Files scanned | {{FILES_SCANNED}} |
+| Scan truncated | {{SCAN_TRUNCATED}} |
+| Packages | {{PACKAGE_COUNT}} |
+| Projects (manifest roots) | {{PROJECT_COUNT}} |
+| Service descriptors | {{SERVICE_COUNT}} |
+| Documentation files / bytes | {{DOC_FILES}} / {{DOC_BYTES}} |
+| Test files / bytes | {{TEST_FILES}} / {{TEST_BYTES}} |
+
+Omit the workspace table when the scan was not available, and say why.
+
+**Pull request statistics:**
+
+| Statistic | Value |
+| --- | --- |
+| Pull requests | {{PR_TOTAL}} |
+| Merged | {{PR_MERGED}} |
+| Closed unmerged | {{PR_CLOSED_UNMERGED}} |
+| Open | {{PR_OPEN}} |
+| Merge rate | {{MERGE_RATE}} |
+| Rejection rate | {{REJECTION_RATE}} |
+| Median review cycles | {{MEDIAN_REVIEW_CYCLES}} |
+| Median discussion comments | {{MEDIAN_DISCUSSION_COMMENTS}} |
+| Median lead time | {{MEDIAN_LEAD_TIME}} |
+
+**Issue statistics:**
+
+| Statistic | Value |
+| --- | --- |
+| Issues | {{ISSUE_TOTAL}} |
+| Open / closed | {{ISSUE_OPEN}} / {{ISSUE_CLOSED}} |
+| Defect reports | {{DEFECT_REPORTS}} |
+| Enhancement requests | {{ENHANCEMENT_REQUESTS}} |
+| Incidents | {{INCIDENTS}} |
+| Issues referencing a PR | {{ISSUES_WITH_PR}} |
+
 ## 3. Attribution methodology
 
 {{ATTRIBUTION_METHOD}}
+
+**Commit-level attribution:** {{AI_COMMITS}} of {{COMMITS_ANALYZED}} commits were attributed to an AI agent (mean confidence {{COMMIT_MEAN_CONFIDENCE}}).
+
+| Agent | Commits | Max confidence |
+| --- | --- | --- |
+| {{COMMIT_AGENT}} | {{COMMIT_COUNT}} | {{COMMIT_MAX_CONFIDENCE}} |
+
+**Unknown automation discovered:** {{UNKNOWN_AGENTS}}
 
 | Agent | Roles | Pull requests | Max confidence |
 | --- | --- | --- | --- |
@@ -44,6 +95,8 @@
 | Role | People |
 | --- | --- |
 | {{ROLE}} | {{COUNT}} |
+
+Human identities are aggregated into roles and not named, unless the configuration opts in. No email addresses are collected or reported.
 
 ## 4. Findings and human oversight
 
@@ -57,9 +110,9 @@
 
 | Metric | Value | Definition |
 | --- | --- | --- |
-| Human validation rate | {{HUMAN_VALIDATION_RATE}} | accepted human findings / all human findings |
-| Human override rate | {{HUMAN_OVERRIDE_RATE}} | rejected AI findings / all AI findings |
-| AI accuracy estimate | {{AI_ACCURACY}} | accepted AI findings / (accepted + rejected) |
+| Human validation rate | {{HUMAN_VALIDATION_RATE}} | percent: accepted human findings / all human findings, or n/a |
+| Human override rate | {{HUMAN_OVERRIDE_RATE}} | percent: rejected AI findings / all AI findings, or n/a |
+| AI accuracy estimate | {{AI_ACCURACY}} | percent: accepted AI findings / (accepted + rejected), or n/a |
 
 ## 5. Value models
 
@@ -156,6 +209,6 @@ Cost basis: {{COST_BASIS}}.
 
 ## 11. Reproducibility
 
-- Re-running the audit with the same evidence bundle, configuration, run id and fixed clock (`--now`) produces byte-identical reports; the clock also feeds repository-maturity confidence.
+- Re-running the audit with the same evidence bundle, configuration, run id and fixed clock produces the same figures; the clock also feeds repository-maturity confidence.
 - Evidence hash: `{{EVIDENCE_SHA256}}`
 - Configuration hash: `{{CONFIG_SHA256}}`
