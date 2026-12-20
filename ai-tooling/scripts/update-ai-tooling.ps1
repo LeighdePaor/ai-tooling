@@ -265,7 +265,7 @@ try {
     $scriptsPath = Join-Path -Path $Root -ChildPath 'ai-tooling/scripts'
     $null = New-Item -ItemType Directory -Path $scriptsPath -Force
 
-    foreach ($scriptName in @('update-ai-tooling.ps1', 'check-ai-tooling-update.ps1', 'sync-external-skills.ps1', 'hard-safety-rules.ps1')) {
+    foreach ($scriptName in @('update-ai-tooling.ps1', 'check-ai-tooling-update.ps1', 'sync-external-skills.ps1', 'hard-safety-rules.ps1', 'static-security-scan.ps1', 'check-mcp-tools.ps1', 'capability-controls.ps1')) {
         $sourceScript = Join-Path -Path $sourceAiTooling -ChildPath "scripts/$scriptName"
 
         if (Test-Path -LiteralPath $sourceScript) {
@@ -292,6 +292,14 @@ try {
     if (Test-Path -LiteralPath $sourceSchema -PathType Leaf) {
         Copy-Item -LiteralPath $sourceSchema -Destination $destSchema -Force
         Write-Host "CREATE  ai-tooling/external-skills.schema.json"
+    }
+
+    $sourceMcpSchema = Join-Path -Path $sourceAiTooling -ChildPath 'mcp-servers.schema.json'
+    $destMcpSchema = Join-Path -Path $Root -ChildPath 'ai-tooling/mcp-servers.schema.json'
+
+    if (Test-Path -LiteralPath $sourceMcpSchema -PathType Leaf) {
+        Copy-Item -LiteralPath $sourceMcpSchema -Destination $destMcpSchema -Force
+        Write-Host "CREATE  ai-tooling/mcp-servers.schema.json"
     }
 }
 finally {
@@ -331,6 +339,32 @@ if (-not (Test-Path -LiteralPath $externalManifestPath)) {
 }
 else {
     Write-Host "EXISTS  ai-tooling/external-skills.json (preserved)"
+}
+
+$mcpManifestPath = Join-Path -Path $Root -ChildPath 'ai-tooling/mcp-servers.json'
+
+if (-not (Test-Path -LiteralPath $mcpManifestPath)) {
+    Set-Content -LiteralPath $mcpManifestPath -Encoding utf8NoBOM -Value @'
+{
+  "$schema": "./mcp-servers.schema.json",
+  "schemaVersion": 1,
+  "servers": []
+}
+'@
+    Write-Host "CREATE  ai-tooling/mcp-servers.json"
+}
+else {
+    Write-Host "EXISTS  ai-tooling/mcp-servers.json (preserved)"
+}
+
+$mcpCheck = Join-Path -Path $Root -ChildPath 'ai-tooling/scripts/check-mcp-tools.ps1'
+
+if (Test-Path -LiteralPath $mcpCheck -PathType Leaf) {
+    & pwsh -NoLogo -NoProfile -NonInteractive -File $mcpCheck -Root $Root -Verify
+
+    if ($LASTEXITCODE -ne 0) {
+        throw 'MCP tool-definition verification failed after update.'
+    }
 }
 
 # ---------------------------------------------------------------------------

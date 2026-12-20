@@ -51,6 +51,7 @@ env:
 
 jobs:
   request:
+    if: ${{ vars.AI_REVIEW_ENABLED != 'false' }}
     runs-on: ubuntu-latest
     outputs:
       blocking: ${{ steps.review.outputs.blocking }}
@@ -103,7 +104,7 @@ jobs:
     # Fork pull requests never reach this job: it holds agent secrets, and the
     # pull request head is contributor-controlled. The request stage already
     # labels forks for human remediation.
-    if: ${{ needs.request.outputs.blocking == 'true' && needs.request.outputs.same_repository == 'true' }}
+    if: ${{ vars.AI_REVIEW_ENABLED != 'false' && needs.request.outputs.blocking == 'true' && needs.request.outputs.same_repository == 'true' }}
     runs-on: ubuntu-latest
     # The default agent (ReviewPipeline.psm1) is the Copilot CLI. It needs the
     # copilot-requests scope to call Copilot with GITHUB_TOKEN; job-level

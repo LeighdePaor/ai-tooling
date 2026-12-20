@@ -161,10 +161,19 @@ The audit log is kept as an artifact for 90 days.
 | `AGENT_GH_TOKEN` | secret | No | Token used by the agent (e.g. a Copilot-enabled token). Falls back to the workflow token. |
 | `PRODUCTION_BRANCHES` | variable | No | Comma-separated production branches. Default `prod`. |
 | `COPILOT_REVIEWER_LOGIN` | variable | No | Copilot reviewer login for the review request. Default `copilot-pull-request-reviewer[bot]`. |
+| `AI_REVIEW_ENABLED` | variable | No | Kill switch. Set to `false` to skip every review-pipeline workflow. Any other value, including unset, leaves the pipeline enabled. |
 
 The workflow token provides `contents: write`, `pull-requests: write` and `issues: write`. The
 reviewer bots (Greptile, CodeRabbit, Gemini Code Assist, Copilot) must be installed on the
 repository; the pipeline addresses them with their documented PR commands.
+
+## Kill switch
+
+Set the repository variable `AI_REVIEW_ENABLED` to `false` to disable the review
+pipeline. Every workflow under `.github/workflows/` that starts or continues a
+review job checks `vars.AI_REVIEW_ENABLED != 'false'`. Leave the variable unset,
+or set it to any value other than `false`, to keep reviews running. After an
+incident, also revoke agent tokens; the variable only stops new workflow jobs.
 
 ## Safety notes
 

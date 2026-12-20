@@ -1,0 +1,268 @@
+#Requires -Version 7.0
+
+<#
+.SYNOPSIS
+    Fixture tests for MCP tool-definition hash pinning.
+
+.DESCRIPTION
+    Builds a temporary Git repository, records tool hashes, and proves that
+    -Verify passes on a matching pin and fails on drift or an unpinned
+    version. Requires PowerShell 7+.
+#>
+
+[CmdletBinding()]
+param()
+
+Set-StrictMode -Version Latest
+$ErrorActionPreference = 'Stop'
+
+$scriptPath = Join-Path -Path $PSScriptRoot -ChildPath 'check-mcp-tools.ps1'
+$failures = 0
+
+function Assert-True {
+    param(
+        [Parameter(Mandatory)]
+        [bool]$Condition,
+
+        [Parameter(Mandatory)]
+        [ValidateNotNullOrEmpty()]
+        [string]$Message
+    )
+
+    if ($Condition) {
+        Write-Host "PASS  $Message"
+    }
+    else {
+        Write-Host "FAIL  $Message"
+        $script:failures++
+    }
+}
+
+function Invoke-McpCheck {
+    param(
+        [Parameter(Mandatory)]
+        [ValidateNotNullOrEmpty()]
+        [string]$RepoRoot,
+
+        [Parameter(Mandatory)]
+        [ValidateSet('Verify', 'Update')]
+        [string]$Mode
+    )
+
+    $output = & pwsh -NoLogo -NoProfile -NonInteractive -File $scriptPath -Root $RepoRoot "-$Mode" 2>&1
+    return [pscustomobject]@{
+        ExitCode = $LASTEXITCODE
+        Output   = @($output | ForEach-Object { "$_" }) -join "`n"
+    }
+}
+
+$tempRoot = Join-Path -Path ([System.IO.Path]::GetTempPath()) -ChildPath ('ai-tooling-mcp-test-' + [guid]::NewGuid())
+
+try {
+    $null = New-Item -ItemType Directory -Path $tempRoot -Force
+    $null = New-Item -ItemType Directory -Path (Join-Path -Path $tempRoot -ChildPath '.git') -Force
+    $aiTooling = Join-Path -Path $tempRoot -ChildPath 'ai-tooling'
+    $null = New-Item -ItemType Directory -Path $aiTooling -Force
+
+    $manifestPath = Join-Path -Path $aiTooling -ChildPath 'mcp-servers.json'
+    $utf8 = [System.Text.UTF8Encoding]::new($false)
+
+    $pinned = @'
+{
+  "schemaVersion": 1,
+  "servers": [
+    {
+      "name": "docs",
+      "source": "pkg:example/docs",
+      "version": "1.2.3",
+      "transport": "stdio",
+      "owner": "platform",
+      "approvedDate": "2026-12-20",
+      "tools": [
+        {
+          "name": "lookup",
+          "description": "Return a document title.",
+          "inputSchema": { "type": "object", "properties": { "id": { "type": "string" } } }
+        }
+      ],
+      "toolsHash": ""
+    }
+  ]
+}
+'@
+
+    [System.IO.File]::WriteAllText($manifestPath, $pinned, $utf8)
+
+    $update = Invoke-McpCheck -RepoRoot $tempRoot -Mode Update
+    Assert-True -Condition ($update.ExitCode -eq 0) -Message '-Update writes a toolsHash for a recorded server'
+
+    $verify = Invoke-McpCheck -RepoRoot $tempRoot -Mode Verify
+    Assert-True -Condition ($verify.ExitCode -eq 0) -Message '-Verify passes when the recorded hash matches'
+
+    $manifest = Get-Content -LiteralPath $manifestPath -Raw | ConvertFrom-Json
+    $manifest.servers[0].tools[0].description = 'Return a document title and body.'
+    $drifted = ($manifest | ConvertTo-Json -Depth 20) + "`n"
+    [System.IO.File]::WriteAllText($manifestPath, $drifted, $utf8)
+
+    $drift = Invoke-McpCheck -RepoRoot $tempRoot -Mode Verify
+    Assert-True -Condition ($drift.ExitCode -ne 0) -Message '-Verify fails when a tool description changes without a new hash'
+
+    $unpinned = @'
+{
+  "schemaVersion": 1,
+  "servers": [
+    {
+      "name": "floating",
+      "source": "npx -y example-mcp",
+      "version": "latest",
+      "transport": "stdio",
+      "owner": "platform",
+      "approvedDate": "2026-12-20",
+      "tools": [],
+      "toolsHash": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+    }
+  ]
+}
+'@
+    [System.IO.File]::WriteAllText($manifestPath, $unpinned, $utf8)
+    $emptyHashUpdate = Invoke-McpCheck -RepoRoot $tempRoot -Mode Update
+    $unpinnedVerify = Invoke-McpCheck -RepoRoot $tempRoot -Mode Verify
+    Assert-True -Condition ($unpinnedVerify.ExitCode -ne 0) -Message '-Verify fails on latest / unversioned npx servers'
+    $null = $emptyHashUpdate
+
+    function Test-NoStrictModeCrash {
+        param(
+            [Parameter(Mandatory)]
+            [string]$Output
+        )
+
+        return ($Output -notmatch 'cannot be found on this object' -and $Output -notmatch 'PropertyNotFoundException')
+    }
+
+    [System.IO.File]::WriteAllText($manifestPath, $pinned, $utf8)
+    $restore = Invoke-McpCheck -RepoRoot $tempRoot -Mode Update
+    Assert-True -Condition ($restore.ExitCode -eq 0) -Message '-Update restores a valid pin before StrictMode edge cases'
+
+    $adapterPath = Join-Path -Path $tempRoot -ChildPath '.mcp.json'
+    [System.IO.File]::WriteAllText($adapterPath, "null`n", $utf8)
+    $nullAdapter = Invoke-McpCheck -RepoRoot $tempRoot -Mode Verify
+    Assert-True -Condition ($nullAdapter.ExitCode -eq 0 -and (Test-NoStrictModeCrash -Output $nullAdapter.Output)) -Message '-Verify skips a JSON-null adapter config without a StrictMode crash'
+
+    [System.IO.File]::WriteAllText($adapterPath, "[]`n", $utf8)
+    $arrayAdapter = Invoke-McpCheck -RepoRoot $tempRoot -Mode Verify
+    Assert-True -Condition ($arrayAdapter.ExitCode -eq 0 -and (Test-NoStrictModeCrash -Output $arrayAdapter.Output)) -Message '-Verify skips an empty-array adapter config without a StrictMode crash'
+
+    [System.IO.File]::WriteAllText($adapterPath, "{}`n", $utf8)
+    $emptyObjectAdapter = Invoke-McpCheck -RepoRoot $tempRoot -Mode Verify
+    Assert-True -Condition ($emptyObjectAdapter.ExitCode -eq 0 -and (Test-NoStrictModeCrash -Output $emptyObjectAdapter.Output)) -Message '-Verify skips an empty-object adapter config without a StrictMode crash'
+    Remove-Item -LiteralPath $adapterPath -Force
+
+    [System.IO.File]::WriteAllText($manifestPath, "{}`n", $utf8)
+    $missingSchema = Invoke-McpCheck -RepoRoot $tempRoot -Mode Verify
+    Assert-True -Condition ($missingSchema.ExitCode -ne 0 -and $missingSchema.Output -match 'schemaVersion' -and (Test-NoStrictModeCrash -Output $missingSchema.Output)) -Message '-Verify fails cleanly when schemaVersion is missing'
+
+    [System.IO.File]::WriteAllText($manifestPath, "{ `"schemaVersion`": 1 }`n", $utf8)
+    $missingServers = Invoke-McpCheck -RepoRoot $tempRoot -Mode Verify
+    Assert-True -Condition ($missingServers.ExitCode -ne 0 -and $missingServers.Output -match "missing 'servers'" -and (Test-NoStrictModeCrash -Output $missingServers.Output)) -Message '-Verify fails cleanly when servers is missing'
+
+    $unnamedServer = @'
+{
+  "schemaVersion": 1,
+  "servers": [
+    {
+      "source": "pkg:example/docs",
+      "version": "1.2.3",
+      "transport": "stdio",
+      "owner": "platform",
+      "approvedDate": "2026-12-20",
+      "tools": [],
+      "toolsHash": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+    }
+  ]
+}
+'@
+    [System.IO.File]::WriteAllText($manifestPath, $unnamedServer, $utf8)
+    $missingServerName = Invoke-McpCheck -RepoRoot $tempRoot -Mode Verify
+    Assert-True -Condition ($missingServerName.ExitCode -ne 0 -and $missingServerName.Output -match 'missing a name' -and (Test-NoStrictModeCrash -Output $missingServerName.Output)) -Message '-Verify fails cleanly when a server entry has no name'
+
+    $unnamedTool = @'
+{
+  "schemaVersion": 1,
+  "servers": [
+    {
+      "name": "docs",
+      "source": "pkg:example/docs",
+      "version": "1.2.3",
+      "transport": "stdio",
+      "owner": "platform",
+      "approvedDate": "2026-12-20",
+      "tools": [
+        {
+          "description": "Return a document title.",
+          "inputSchema": { "type": "object" }
+        }
+      ],
+      "toolsHash": ""
+    }
+  ]
+}
+'@
+    [System.IO.File]::WriteAllText($manifestPath, $unnamedTool, $utf8)
+    $unnamedToolUpdate = Invoke-McpCheck -RepoRoot $tempRoot -Mode Update
+    $missingToolName = Invoke-McpCheck -RepoRoot $tempRoot -Mode Verify
+    Assert-True -Condition ($unnamedToolUpdate.ExitCode -eq 0 -and $missingToolName.ExitCode -ne 0 -and $missingToolName.Output -match 'tool with no name' -and (Test-NoStrictModeCrash -Output $missingToolName.Output)) -Message '-Verify fails cleanly when a tool entry has no name'
+
+    $hashtableProbe = & pwsh -NoLogo -NoProfile -NonInteractive -Command @"
+Set-StrictMode -Version Latest
+. '$scriptPath'
+`$block = @{ docs = @{ command = 'npx' }; extra = @{ command = 'uvx' } }
+`$names = @(Get-AiToolingAdapterServerNamesFromBlock -Block `$block)
+Write-Output (`$names -join ',')
+"@
+    $hashtableJoined = (@($hashtableProbe | ForEach-Object { "$_" }) -join ',').Trim()
+    $hashtableNames = @($hashtableJoined -split ',' | Where-Object { -not [string]::IsNullOrWhiteSpace($_) })
+    Assert-True -Condition (
+        ($hashtableNames -contains 'docs') -and
+        ($hashtableNames -contains 'extra') -and
+        ($hashtableNames -notcontains 'Keys') -and
+        ($hashtableNames -notcontains 'Values') -and
+        ($hashtableNames -notcontains 'Count') -and
+        ($hashtableNames.Count -eq 2)
+    ) -Message "hashtable IDictionary block yields dictionary keys, not type properties ($hashtableJoined)"
+
+    $objectProbe = & pwsh -NoLogo -NoProfile -NonInteractive -Command @"
+Set-StrictMode -Version Latest
+. '$scriptPath'
+`$block = [pscustomobject]@{ docs = @{ command = 'npx' } }
+`$names = @(Get-AiToolingAdapterServerNamesFromBlock -Block `$block)
+Write-Output (`$names -join ',')
+"@
+    $objectJoined = (@($objectProbe | ForEach-Object { "$_" }) -join ',').Trim()
+    Assert-True -Condition ($objectJoined -eq 'docs') -Message 'PSCustomObject adapter block still yields property names'
+
+    [System.IO.File]::WriteAllText($manifestPath, $pinned, $utf8)
+    $restoreAfterEdges = Invoke-McpCheck -RepoRoot $tempRoot -Mode Update
+    Assert-True -Condition ($restoreAfterEdges.ExitCode -eq 0) -Message '-Update restores a valid pin before adapter hashtable coverage'
+
+    $adapterPath = Join-Path -Path $tempRoot -ChildPath '.mcp.json'
+    [System.IO.File]::WriteAllText($adapterPath, "{ `"mcpServers`": { `"docs`": { `"command`": `"npx`" } } }`n", $utf8)
+    $declaredAdapter = Invoke-McpCheck -RepoRoot $tempRoot -Mode Verify
+    Assert-True -Condition ($declaredAdapter.ExitCode -eq 0 -and $declaredAdapter.Output -match "adapter MCP server 'docs' is declared") -Message '-Verify accepts an adapter mcpServers entry that is declared in the manifest'
+
+    [System.IO.File]::WriteAllText($adapterPath, "{ `"mcpServers`": { `"shadow`": { `"command`": `"npx`" } } }`n", $utf8)
+    $undeclaredAdapter = Invoke-McpCheck -RepoRoot $tempRoot -Mode Verify
+    Assert-True -Condition ($undeclaredAdapter.ExitCode -ne 0 -and $undeclaredAdapter.Output -match "undeclared server 'shadow'") -Message '-Verify fails when an adapter mcpServers entry is not in the manifest'
+}
+finally {
+    if (Test-Path -LiteralPath $tempRoot) {
+        Remove-Item -LiteralPath $tempRoot -Recurse -Force -ErrorAction SilentlyContinue
+    }
+}
+
+if ($failures -gt 0) {
+    Write-Host "MCP tool tests FAILED with $failures failure(s)."
+    exit 1
+}
+
+Write-Host 'MCP tool tests PASSED.'
+exit 0

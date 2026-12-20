@@ -58,7 +58,7 @@ env:
 
 jobs:
   greptile:
-    if: ${{ contains(format(',{0},', inputs.reviewers), ',greptile,') }}
+    if: ${{ vars.AI_REVIEW_ENABLED != 'false' && contains(format(',{0},', inputs.reviewers), ',greptile,') }}
     uses: ./.github/workflows/reviewer.yml
     with:
       pr_number: ${{ inputs.pr_number }}
@@ -72,7 +72,7 @@ jobs:
     needs: greptile
     # A manual single-reviewer run skips the predecessor; 'skipped' must not
     # block the selected reviewer.
-    if: ${{ !cancelled() && (needs.greptile.result == 'success' || needs.greptile.result == 'skipped') && contains(format(',{0},', inputs.reviewers), ',coderabbit,') }}
+    if: ${{ vars.AI_REVIEW_ENABLED != 'false' && !cancelled() && (needs.greptile.result == 'success' || needs.greptile.result == 'skipped') && contains(format(',{0},', inputs.reviewers), ',coderabbit,') }}
     uses: ./.github/workflows/reviewer.yml
     with:
       pr_number: ${{ inputs.pr_number }}
@@ -83,7 +83,7 @@ jobs:
     secrets: inherit
 
   gemini:
-    if: ${{ contains(format(',{0},', inputs.reviewers), ',gemini,') }}
+    if: ${{ vars.AI_REVIEW_ENABLED != 'false' && contains(format(',{0},', inputs.reviewers), ',gemini,') }}
     uses: ./.github/workflows/reviewer.yml
     with:
       pr_number: ${{ inputs.pr_number }}
@@ -95,7 +95,7 @@ jobs:
 
   copilot:
     needs: gemini
-    if: ${{ !cancelled() && (needs.gemini.result == 'success' || needs.gemini.result == 'skipped') && contains(format(',{0},', inputs.reviewers), ',copilot,') }}
+    if: ${{ vars.AI_REVIEW_ENABLED != 'false' && !cancelled() && (needs.gemini.result == 'success' || needs.gemini.result == 'skipped') && contains(format(',{0},', inputs.reviewers), ',copilot,') }}
     uses: ./.github/workflows/reviewer.yml
     with:
       pr_number: ${{ inputs.pr_number }}
@@ -111,6 +111,7 @@ jobs:
     # pipeline is still being introduced, so it never runs for a fork PR.
     if: >-
       ${{
+        vars.AI_REVIEW_ENABLED != 'false' &&
         inputs.same_repository &&
         !cancelled() &&
         needs.greptile.result != 'failure' && needs.greptile.result != 'cancelled' &&
@@ -126,7 +127,7 @@ jobs:
 
   finalize:
     needs: feedback
-    if: ${{ needs.feedback.result == 'success' }}
+    if: ${{ vars.AI_REVIEW_ENABLED != 'false' && needs.feedback.result == 'success' }}
     runs-on: ubuntu-latest
     steps:
       # Same trusted-source rule as the reviewer stage: never run finalize.ps1
