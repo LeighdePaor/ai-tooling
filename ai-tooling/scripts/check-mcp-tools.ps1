@@ -308,6 +308,42 @@ function Test-AiToolingMcpServerPinned {
     return @($problems)
 }
 
+function Get-AiToolingAdapterServerNamesFromBlock {
+    param(
+        [Parameter()]
+        [AllowNull()]
+        $Block
+    )
+
+    $names = New-Object 'System.Collections.Generic.List[string]'
+
+    if ($null -eq $Block) {
+        return @()
+    }
+
+    if ($Block -is [System.Collections.IDictionary]) {
+        foreach ($key in @($Block.Keys)) {
+            $name = [string]$key
+
+            if (-not [string]::IsNullOrWhiteSpace($name)) {
+                $names.Add($name)
+            }
+        }
+
+        return @($names)
+    }
+
+    if ($null -ne $Block.PSObject.Properties) {
+        foreach ($property in @($Block.PSObject.Properties)) {
+            if (-not [string]::IsNullOrWhiteSpace($property.Name)) {
+                $names.Add($property.Name)
+            }
+        }
+    }
+
+    return @($names)
+}
+
 function Get-AiToolingAdapterMcpServerNames {
     $names = New-Object 'System.Collections.Generic.HashSet[string]' ([System.StringComparer]::OrdinalIgnoreCase)
     $candidates = @(
@@ -347,12 +383,8 @@ function Get-AiToolingAdapterMcpServerNames {
                 continue
             }
 
-            if ($block -is [System.Collections.IDictionary] -or $block.PSObject.Properties) {
-                foreach ($property in @($block.PSObject.Properties)) {
-                    if (-not [string]::IsNullOrWhiteSpace($property.Name)) {
-                        [void]$names.Add($property.Name)
-                    }
-                }
+            foreach ($serverName in @(Get-AiToolingAdapterServerNamesFromBlock -Block $block)) {
+                [void]$names.Add($serverName)
             }
         }
     }
@@ -401,6 +433,10 @@ function Write-AiToolingMcpManifest {
     $json = $Manifest | ConvertTo-Json -Depth 30
     $normalized = (ConvertTo-AiToolingLf -Text $json).TrimEnd("`n") + "`n"
     [System.IO.File]::WriteAllText($ManifestPath, $normalized, [System.Text.UTF8Encoding]::new($false))
+}
+
+if ($MyInvocation.InvocationName -eq '.') {
+    return
 }
 
 $script:RepoRoot = Resolve-RepositoryRoot -ExplicitRoot $Root

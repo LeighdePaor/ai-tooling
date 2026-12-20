@@ -200,7 +200,7 @@ function Get-AiToolingStaticScanFindingsFromFile {
         return @()
     }
 
-    $content = [System.Text.Encoding]::UTF8.GetString($raw)
+    $content = [System.IO.File]::ReadAllText($FilePath)
     return @(Get-AiToolingStaticScanFindingsFromText -Content $content -Label $Label)
 }
 
@@ -265,7 +265,7 @@ function Get-AiToolingPermissionLintFindings {
         }
     }
 
-    $content = ConvertTo-AiToolingScanLf -Text ([System.Text.Encoding]::UTF8.GetString($raw))
+    $content = ConvertTo-AiToolingScanLf -Text ([System.IO.File]::ReadAllText($FilePath))
 
     if ($Label -match '(?i)settings\.local\.json$') {
         $warnings += "${Label}: local agent settings are committed; prefer a gitignored machine-local file"
@@ -324,18 +324,20 @@ if ($MyInvocation.InvocationName -ne '.') {
         [System.IO.Path]::GetFullPath($RelativeRoot)
     }
 
-    $findings = if (Test-Path -LiteralPath $target -PathType Container) {
-        @(Get-AiToolingStaticScanFindingsFromDirectory -Directory $target -RelativeRoot $root)
+    $findings = @()
+
+    if (Test-Path -LiteralPath $target -PathType Container) {
+        $findings = @(Get-AiToolingStaticScanFindingsFromDirectory -Directory $target -RelativeRoot $root)
     }
     elseif (Test-Path -LiteralPath $target -PathType Leaf) {
         $label = ([System.IO.Path]::GetRelativePath($root, $target) -replace '\\', '/')
-        @(Get-AiToolingStaticScanFindingsFromFile -FilePath $target -Label $label)
+        $findings = @(Get-AiToolingStaticScanFindingsFromFile -FilePath $target -Label $label)
     }
     else {
         throw "Path not found: $target"
     }
 
-    if ($findings.Count -gt 0) {
+    if (@($findings).Count -gt 0) {
         foreach ($finding in $findings) {
             Write-Host "FAIL  $finding"
         }
