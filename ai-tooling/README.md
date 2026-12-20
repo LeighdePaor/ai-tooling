@@ -25,7 +25,8 @@ Two consequences worth internalising:
 - **Shared knowledge goes here, not in a vendor file.** A rule written into `CLAUDE.md` is invisible
   to everyone using Cursor or Copilot.
 - **Adapters hold integration, not policy.** They carry the smallest amount of wiring needed to
-  reach `instructions.md`, and nothing else.
+  reach `instructions.md`. The only generated exception is a machine-synced copy of the hard
+  safety rules in adapters that cannot rely on load-time `@` expansion.
 
 ### Import, don't mention
 
@@ -42,15 +43,22 @@ So every adapter whose tool supports transclusion uses a real import, on its own
 
 | Adapter | Mechanism | Guaranteed in context? |
 | --- | --- | --- |
-| `CLAUDE.md` | `@` import, expanded by Claude Code | Yes |
-| `GEMINI.md` | `@./` import, expanded by Gemini CLI | Yes |
-| `AGENTS.md` | `@` import for Claude Code and Copilot; plain text elsewhere | For those two |
-| `.github/copilot-instructions.md` | `@` reference, read immediately by Copilot | Yes |
-| `.cursor/rules/ai-tooling.mdc` | `alwaysApply` rule + `@` reference | Rule yes; reference is resolved by Cursor's tools, not inlined |
-| `.windsurf/rules/ai-tooling.md` | Directive only — Windsurf has no import mechanism | No |
+| `CLAUDE.md` | `@` import, expanded by Claude Code at load time | Yes — full instructions, including hard safety rules |
+| `GEMINI.md` | `@./` import, expanded by Gemini CLI at load time | Yes — full instructions, including hard safety rules |
+| `AGENTS.md` | `@` import for Claude Code and Copilot CLI; plain text elsewhere | Full file only for those two; hard safety rules are auto-inlined |
+| `.github/copilot-instructions.md` | `@` reference on Copilot CLI; other Copilot surfaces do not reliably expand `@` | CLI yes; hard safety rules are auto-inlined for the rest |
+| `.cursor/rules/ai-tooling.mdc` | `alwaysApply` rule + `@` reference | Rule yes; `@` is resolved by Cursor's tools, not inlined; hard safety rules are auto-inlined |
+| `.windsurf/rules/ai-tooling.md` | Directive only — Windsurf has no import mechanism | Hard safety rules are auto-inlined |
 
-`validate-ai-tooling.ps1` enforces the import on every adapter that supports one, so an adapter
-cannot quietly decay back into a prose pointer. Windsurf is exempt by necessity, not by choice.
+`CLAUDE.md` and `GEMINI.md` stay load-time `@` importers. Every other adapter above keeps its
+pointer to `instructions.md` and also carries a generated hard-safety-rules block copied from the
+marked section of that file. `setup-ai-tooling.ps1` and `update-ai-tooling.ps1` rewrite that
+generated block; `validate-ai-tooling.ps1` compares it to the canonical block byte-for-byte after
+LF normalization and fails on missing, malformed, or drifted copies.
+
+`validate-ai-tooling.ps1` also enforces the import on every adapter that supports one, so an
+adapter cannot quietly decay back into a prose pointer. Windsurf is exempt from the import check
+by necessity, not by choice.
 
 This is also why `instructions.md` must stay small: an import is *not* progressive disclosure. The
 imported file loads in full, every session. Keeping it a thin index — and leaving skills, agents and
@@ -112,7 +120,8 @@ update your pin — that is the whole point of pinning rather than copying.
 
 1. **One source of truth** — shared AI knowledge lives under `ai-tooling/`.
 2. **Native adapters** — use each tool's documented mechanism; don't invent conventions.
-3. **Thin adapters** — vendor files carry integration, never duplicated knowledge.
+3. **Thin adapters** — vendor files carry integration. The only generated duplication is the
+   hard-safety-rules block in adapters that do not reliably expand `@` at load time.
 4. **Vendor neutral** — no contributor is forced onto a particular AI provider.
 5. **OS and architecture neutral** — Windows, macOS, Linux; x64 and ARM64. No symlink dependency.
 6. **Repository-relative paths** — never machine-specific ones.
