@@ -1,9 +1,14 @@
 # Skill Style Guide
 
-Normative reference for creating and editing skills in `ai-tooling/skills/`. This describes the
-conventions actually used by this repository's skills, not a generic external template — if you
-find a skill that doesn't match this guide, fix the skill (or raise it), don't assume the guide is
-wrong.
+Normative reference for creating and editing first-party skills in `ai-tooling/skills/`. This
+describes the conventions actually used by this repository's skills, not a generic external
+template — if you find a skill that doesn't match this guide, fix the skill (or raise it), don't
+assume the guide is wrong.
+
+Vendored third-party skills live under `ai-tooling/skills-external/` and keep their upstream
+`SKILL.md` unchanged. Do not rewrite those files to match this guide. Provenance for vendored
+skills is recorded in `ai-tooling/external-skills.json` and
+`ai-tooling/skills-external/THIRD_PARTY_NOTICES.md`.
 
 ## What Is a Skill
 
