@@ -46,6 +46,10 @@ what you would reach for it for. Follow a link for the full instructions.
   Actions SHA-pinned and Terraform providers on current stable releases, and drives down known
   HIGH/CRITICAL vulnerabilities. Use it when editing workflows, Terraform versions or locks,
   container base images or dependency pins.
+- **[`agentic-security-audit`](ai-tooling/skills/agentic-security-audit/SKILL.md)** — read-only
+  audit of an agent setup for control-plane, identity, capability-composition, MCP pin, HITL, and
+  circuit-breaker gaps. Use it when adding a tool, widening permissions, changing adapters, or
+  running a periodic security review.
 
 ## Platform and infrastructure
 

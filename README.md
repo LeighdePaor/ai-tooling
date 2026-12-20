@@ -65,12 +65,16 @@ repo/
 │   │   ├── init.json
 │   │   ├── check-no-secrets.ps1  # pre-commit secrets check (setup installs the hook)
 │   │   ├── hard-safety-rules.ps1 # shared extract/sync helpers for generated adapter blocks
+│   │   ├── static-security-scan.ps1
+│   │   ├── check-mcp-tools.ps1
+│   │   ├── capability-controls.ps1
 │   │   ├── setup-ai-tooling.ps1
 │   │   ├── validate-ai-tooling.ps1
 │   │   ├── sync-external-skills.ps1
 │   │   ├── check-ai-tooling-update.ps1
 │   │   └── update-ai-tooling.ps1
 │   │
+│   ├── mcp-servers.json        # pinned MCP servers and tool-definition hashes
 │   ├── external-skills.json    # SHA-pinned allowlist of curated third-party skills
 │   ├── skills-external/        # vendored third-party skills (never mixed into skills/)
 │   │
@@ -85,6 +89,7 @@ repo/
 │   │   ├── signoff/
 │   │   ├── skill-creation/
 │   │   ├── supply-chain-currency/
+│   │   ├── agentic-security-audit/
 │   │   └── terraform-dr/
 │   │
 │   ├── templates/
@@ -428,6 +433,32 @@ currently committed copy untouched.
 `ai-tooling/skills-external/` carries per-skill third-party licenses. Attribution
 is generated into `ai-tooling/skills-external/THIRD_PARTY_NOTICES.md`. This
 repository remains MIT-licensed for first-party content.
+
+## MCP tool-definition pins
+
+MCP servers used with this tooling are declared in
+[`ai-tooling/mcp-servers.json`](ai-tooling/mcp-servers.json). Each server records
+a SHA-256 `toolsHash` over canonicalized tool names, descriptions, and input
+schemas.
+
+```powershell
+# Fail on hash drift, unpinned servers, or undeclared adapter references
+pwsh ./ai-tooling/scripts/check-mcp-tools.ps1 -Verify
+
+# Recompute hashes from the tool records already stored in the manifest
+pwsh ./ai-tooling/scripts/check-mcp-tools.ps1 -Update
+```
+
+`-Update` does not contact MCP servers. Record the reviewed tool definitions in
+the manifest first, then refresh the hashes.
+
+## Agentic security attribution
+
+Conceptual background for the agentic-security controls is the OWASP GenAI
+Security Project, "Securing Agentic Applications V2"
+(https://genai.owasp.org/resource/securing-agentic-applications-v2/). No text
+from that work is reproduced. First-party rules, scripts, and skills are
+original and MIT-licensed. See [`THIRD_PARTY_NOTICES.md`](THIRD_PARTY_NOTICES.md).
 
 The curated upstream catalog is
 [`sickn33/agentic-awesome-skills`](https://github.com/sickn33/agentic-awesome-skills),

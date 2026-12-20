@@ -16,6 +16,9 @@ are read on demand, not pulled into every session.
   engineering, review, testing, documentation and defect-prevention value they displaced by the formulas in the skill.
   Reports carry evidence, assumptions, confidence scores and an explicit "what this does not prove" section. Read-only
   collection from git and `gh`, or from a saved evidence file.
+- **[`agentic-security-audit`](agentic-security-audit/SKILL.md)** — read-only audit of an agent setup for control-plane,
+  identity, capability-composition, MCP pin, HITL, and circuit-breaker gaps. Use when adding a tool, widening permissions,
+  changing adapters, or running a periodic security review. Does not fix CVEs, bump pins, or review a single PR.
 - **[`grill-me`](grill-me/SKILL.md)** — interviews the user with clarifying questions until reaching a common
   understanding of a request.
 - **[`gradle-verify`](gradle-verify/SKILL.md)** — runs a Gradle build/test/coverage cycle quietly and reports a terse

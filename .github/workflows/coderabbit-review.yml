@@ -28,6 +28,7 @@ permissions:
 
 jobs:
   coderabbit:
+    if: ${{ vars.AI_REVIEW_ENABLED != 'false' }}
     uses: ./.github/workflows/reviewer.yml
     with:
       pr_number: ${{ inputs.pr_number }}

@@ -20,7 +20,7 @@ permissions:
 
 jobs:
   record:
-    if: ${{ github.event.label.name == 'override:review' }}
+    if: ${{ vars.AI_REVIEW_ENABLED != 'false' && github.event.label.name == 'override:review' }}
     runs-on: ubuntu-latest
     env:
       PR_NUMBER: ${{ github.event.pull_request.number }}
