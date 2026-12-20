@@ -67,8 +67,12 @@ repo/
 │   │   ├── hard-safety-rules.ps1 # shared extract/sync helpers for generated adapter blocks
 │   │   ├── setup-ai-tooling.ps1
 │   │   ├── validate-ai-tooling.ps1
+│   │   ├── sync-external-skills.ps1
 │   │   ├── check-ai-tooling-update.ps1
 │   │   └── update-ai-tooling.ps1
+│   │
+│   ├── external-skills.json    # SHA-pinned allowlist of curated third-party skills
+│   ├── skills-external/        # vendored third-party skills (never mixed into skills/)
 │   │
 │   ├── skills/
 │   │   ├── README.md           # skill index + the <stack>-verify contract
@@ -386,6 +390,52 @@ general documentation.
 
 Then add it to `ai-tooling/skills/README.md` and `ai-tooling/instructions.md`.
 
+## Adding, pinning, verifying, and upgrading an external skill
+
+First-party skills live in `ai-tooling/skills/`. Curated third-party skills live in
+`ai-tooling/skills-external/<source-alias>/<skill-id>/` and are declared in
+[`ai-tooling/external-skills.json`](ai-tooling/external-skills.json). Do not copy
+upstream catalogs into `ai-tooling/skills/`, and do not track an upstream `main`
+branch.
+
+The allowlist is pinned to a release tag **and** a 40-character commit SHA. The
+sync script uses only PowerShell 7+ and `git`, copies plain files (no symlinks),
+and refuses CC-BY-SA, unspecified licenses, `risk: offensive`, and unreviewed
+executable scripts.
+
+```powershell
+# Fetch allowlisted skills at the pinned SHA and refresh notices
+pwsh ./ai-tooling/scripts/sync-external-skills.ps1
+
+# Recompute local SHA-256 digests without fetching
+pwsh ./ai-tooling/scripts/sync-external-skills.ps1 -Verify
+
+# Read-only check for a newer upstream tag
+pwsh ./ai-tooling/scripts/sync-external-skills.ps1 -CheckUpdates
+
+# Move the pin after reviewing allowlisted skill diffs
+pwsh ./ai-tooling/scripts/sync-external-skills.ps1 -UpdatePin vX.Y.Z
+```
+
+To add a skill: review it at the pinned commit, add an allowlist entry
+(`id`, `license`, `risk`, `allowScripts`, `reviewedBy`, `reviewedAt`), run the
+sync script, index the vendored `SKILL.md` in `ai-tooling/instructions.md` and
+`ai-tooling/skills-external/README.md`, then run
+`pwsh ./ai-tooling/scripts/validate-ai-tooling.ps1`. The sync script never
+commits. If upstream renamed or removed a skill, it fails and leaves the
+currently committed copy untouched.
+
+`ai-tooling/skills-external/` carries per-skill third-party licenses. Attribution
+is generated into `ai-tooling/skills-external/THIRD_PARTY_NOTICES.md`. This
+repository remains MIT-licensed for first-party content.
+
+The curated upstream catalog is
+[`sickn33/agentic-awesome-skills`](https://github.com/sickn33/agentic-awesome-skills),
+created and maintained by [@sickn33](https://github.com/sickn33). Upstream
+tooling is MIT-licensed; original catalog prose is CC BY 4.0. Individual
+vendored skills keep their own authors, `source_repo`, and licenses, which are
+recorded in `THIRD_PARTY_NOTICES.md` when those skills are synced.
+
 ## Adding an agent
 
 Place the canonical definition under `ai-tooling/agents/`, for example
@@ -551,3 +601,14 @@ Keep the repository portable, understandable, and independent of any single AI v
 ## License
 
 This repository is MIT-licensed. See [`LICENSE`](LICENSE).
+
+Skills vendored under `ai-tooling/skills-external/` keep their own upstream
+licenses. Those licenses are recorded in
+[`ai-tooling/skills-external/THIRD_PARTY_NOTICES.md`](ai-tooling/skills-external/THIRD_PARTY_NOTICES.md).
+
+Credit for the curated upstream catalog goes to
+[@sickn33](https://github.com/sickn33), creator and maintainer of
+[`sickn33/agentic-awesome-skills`](https://github.com/sickn33/agentic-awesome-skills).
+That catalog's original code and tooling are MIT-licensed; its original written
+content is CC BY 4.0. When a skill is synced, its individual author,
+`source_repo`, and license are recorded in `THIRD_PARTY_NOTICES.md`.

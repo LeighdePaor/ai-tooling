@@ -67,6 +67,24 @@ what you would reach for it for. Follow a link for the full instructions.
   a wake code, a task id, and at most twelve words. Use it when agents must exchange a task,
   a progress note, a blocker, a question, a result, or a failure without a JSON envelope.
 
+## External skills (curated)
+
+Third-party skills are **not** listed with the first-party roster above. They live
+under [`ai-tooling/skills-external/`](ai-tooling/skills-external/README.md) and
+are declared in [`ai-tooling/external-skills.json`](ai-tooling/external-skills.json).
+The allowlist starts empty. Add a skill only after reviewing it at the pinned
+upstream commit, then sync, verify, and index it. See
+[`ai-tooling/skills-external/README.md`](ai-tooling/skills-external/README.md)
+for the add / pin / verify / upgrade commands.
+
+The upstream catalog is
+[`sickn33/agentic-awesome-skills`](https://github.com/sickn33/agentic-awesome-skills),
+created and maintained by [@sickn33](https://github.com/sickn33). Upstream
+tooling is MIT-licensed; original catalog prose is CC BY 4.0. Individual skill
+authors, source repositories, and licenses are credited in
+[`ai-tooling/skills-external/THIRD_PARTY_NOTICES.md`](ai-tooling/skills-external/THIRD_PARTY_NOTICES.md)
+when those skills are synced.
+
 ## Authoring the tooling
 
 - **[`skill-creation`](ai-tooling/skills/skill-creation/SKILL.md)** — scaffolds a new skill under

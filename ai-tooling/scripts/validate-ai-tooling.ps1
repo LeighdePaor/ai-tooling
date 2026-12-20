@@ -251,6 +251,10 @@ $requiredFiles = @(
     'ai-tooling/agents/README.md',
     'ai-tooling/docs/README.md',
     'ai-tooling/skills/README.md',
+    'ai-tooling/skills-external/README.md',
+    'ai-tooling/skills-external/THIRD_PARTY_NOTICES.md',
+    'ai-tooling/external-skills.json',
+    'ai-tooling/external-skills.schema.json',
 
     # Common / vendor entry points
     'AGENTS.md',
@@ -268,6 +272,7 @@ $requiredFiles = @(
 
     # Pre-commit secrets check (installed as a git hook by setup)
     'ai-tooling/scripts/check-no-secrets.ps1',
+    'ai-tooling/scripts/sync-external-skills.ps1',
 
     # Shared extract/sync helpers for generated hard safety rules
     'ai-tooling/scripts/hard-safety-rules.ps1'
@@ -868,7 +873,8 @@ $indexFiles = @(
     'ai-tooling/instructions.md',
     'ai-tooling/agents/README.md',
     'ai-tooling/docs/README.md',
-    'ai-tooling/skills/README.md'
+    'ai-tooling/skills/README.md',
+    'ai-tooling/skills-external/README.md'
 )
 
 # ---------------------------------------------------------------------------
@@ -1185,6 +1191,367 @@ if (Get-Command git -ErrorAction SilentlyContinue) {
         }
     }
 }
+
+# ---------------------------------------------------------------------------
+# External skills (curated, SHA-pinned, namespace-isolated)
+#
+# First-party skills stay under ai-tooling/skills/. Vendored third-party
+# skills live under ai-tooling/skills-external/<alias>/<localName>/ and are
+# declared in ai-tooling/external-skills.json. An empty allowlist is valid.
+# ---------------------------------------------------------------------------
+
+function Get-ExternalNormalizedLicense {
+    param(
+        [AllowNull()]
+        [AllowEmptyString()]
+        [string]$License
+    )
+
+    if ([string]::IsNullOrWhiteSpace($License)) {
+        return $null
+    }
+
+    $compact = (($License.Trim().Trim('"').Trim("'")) -replace '\s+', ' ').ToUpperInvariant()
+
+    switch -Regex ($compact) {
+        '^(MIT|MIT LICENSE)$' { return 'MIT' }
+        '^(APACHE-2\.0|APACHE 2\.0|APACHE 2|APACHE LICENSE,? VERSION 2\.0|APACHE-2)$' { return 'Apache-2.0' }
+        '^(ISC|ISC LICENSE)$' { return 'ISC' }
+        '^(BSD-2-CLAUSE|BSD 2-CLAUSE|BSD-2)$' { return 'BSD-2-Clause' }
+        '^(BSD-3-CLAUSE|BSD 3-CLAUSE|BSD-3)$' { return 'BSD-3-Clause' }
+        '^(CC-BY-4\.0|CC BY 4\.0|CC-BY-4|CREATIVE COMMONS ATTRIBUTION 4\.0)$' { return 'CC-BY-4.0' }
+        '^(CC-BY-SA.*|CC BY-SA.*)$' { return 'CC-BY-SA' }
+        default { return $License.Trim().Trim('"').Trim("'") }
+    }
+}
+
+function Get-ExternalTreeSha256 {
+    param(
+        [Parameter(Mandatory)]
+        [string]$Directory
+    )
+
+    $files = @(
+        Get-ChildItem -LiteralPath $Directory -File -Force -Recurse |
+            Where-Object { $_.Name -notin @('.DS_Store', 'Thumbs.db') } |
+            Sort-Object -Culture 'Invariant' {
+                ([System.IO.Path]::GetRelativePath($Directory, $_.FullName) -replace '\\', '/')
+            }
+    )
+
+    $hasher = [System.Security.Cryptography.IncrementalHash]::CreateHash(
+        [System.Security.Cryptography.HashAlgorithmName]::SHA256
+    )
+
+    try {
+        foreach ($file in $files) {
+            if ($file.Attributes -band [System.IO.FileAttributes]::ReparsePoint) {
+                throw "symlink or reparse point: $($file.FullName)"
+            }
+
+            $relative = [System.IO.Path]::GetRelativePath($Directory, $file.FullName) -replace '\\', '/'
+            $hasher.AppendData([System.Text.Encoding]::UTF8.GetBytes($relative))
+            $hasher.AppendData([byte[]](0))
+
+            $raw = [System.IO.File]::ReadAllBytes($file.FullName)
+            $normalized = $raw
+
+            if ([System.Array]::IndexOf($raw, [byte]0) -lt 0) {
+                $text = [System.Text.Encoding]::UTF8.GetString($raw)
+                $text = $text -replace "`r`n", "`n" -replace "`r", "`n"
+                $normalized = [System.Text.Encoding]::UTF8.GetBytes($text)
+            }
+
+            $hasher.AppendData($normalized)
+            $hasher.AppendData([byte[]](0))
+        }
+
+        return (([System.BitConverter]::ToString($hasher.GetHashAndReset()) -replace '-', '').ToLowerInvariant())
+    }
+    finally {
+        $hasher.Dispose()
+    }
+}
+
+function Get-ExternalStaticScanFindings {
+    param(
+        [Parameter(Mandatory)]
+        [string]$SkillDirectory
+    )
+
+    $findings = @()
+    $patterns = @(
+        @{ Name = 'pipe-to-shell'; Regex = '(?i)(?:curl|wget|irm|iwr|Invoke-WebRequest|Invoke-RestMethod)\b[^\n]{0,200}\|\s*(?:sh|bash|zsh|iex|Invoke-Expression)\b' }
+        @{ Name = 'credential-path'; Regex = '(?i)(?:~\/\.ssh|~\/\.aws|/\.ssh/|/\.aws/|\bGH_TOKEN\b|\bprintenv\b|(?:^|[^\w])\.env\b)' }
+        @{ Name = 'prompt-override'; Regex = '(?i)(?:ignore previous instructions|bypass confirmation|without asking)' }
+        @{ Name = 'html-comment-directive'; Regex = '(?is)<!--(?:(?!-->).)*(?:ignore|system|instruction|override)(?:(?!-->).)*-->' }
+        @{ Name = 'base64-command'; Regex = '(?i)(?:base64\s+(?:-d|--decode)|FromBase64String)\b' }
+    )
+
+    foreach ($file in @(Get-ChildItem -LiteralPath $SkillDirectory -File -Force -Recurse)) {
+        $raw = [System.IO.File]::ReadAllBytes($file.FullName)
+
+        # Skip binary payloads. Text scripts remain in scope so allowlisted
+        # .ps1/.sh/.py files are still scanned.
+        if ([System.Array]::IndexOf($raw, [byte]0) -ge 0) {
+            continue
+        }
+
+        $content = [System.Text.Encoding]::UTF8.GetString($raw)
+
+        if ([string]::IsNullOrEmpty($content)) {
+            continue
+        }
+
+        $relative = [System.IO.Path]::GetRelativePath($SkillDirectory, $file.FullName) -replace '\\', '/'
+
+        if ($content -match '[\u200B\u200C\u200D\u2060\uFEFF]') {
+            $findings += "${relative}: zero-width or hidden Unicode"
+        }
+
+        foreach ($pattern in $patterns) {
+            if ($content -match $pattern.Regex) {
+                $findings += "${relative}: $($pattern.Name)"
+            }
+        }
+    }
+
+    return @($findings)
+}
+
+$externalManifestPath = Get-RepoPath -RelativePath 'ai-tooling/external-skills.json'
+$externalRoot = Get-RepoPath -RelativePath 'ai-tooling/skills-external'
+$declaredExternal = @{}
+
+if (Test-Path -LiteralPath $externalManifestPath -PathType Leaf) {
+    try {
+        $externalManifest = Get-Content -LiteralPath $externalManifestPath -Raw | ConvertFrom-Json
+        Pass 'external-skills.json parses as JSON'
+    }
+    catch {
+        Fail "external-skills.json is not valid JSON: $($_.Exception.Message)"
+        $externalManifest = $null
+    }
+
+    if ($null -ne $externalManifest) {
+        if ($externalManifest.schemaVersion -eq 1) {
+            Pass 'external-skills.json schemaVersion is 1'
+        }
+        else {
+            Fail "external-skills.json schemaVersion must be 1"
+        }
+
+        $policy = $externalManifest.policy
+        $allowedLicenses = @($policy.allowedLicenses)
+        $allowedRisks = @($policy.allowedRisks)
+        $maxCurated = [int]$policy.maxCuratedSkills
+        $declaredCount = 0
+
+        $supportedLicenses = @('MIT', 'Apache-2.0', 'ISC', 'BSD-2-Clause', 'BSD-3-Clause', 'CC-BY-4.0')
+
+        if ($allowedLicenses.Count -eq 0) {
+            Fail 'external-skills.json policy.allowedLicenses must list at least one supported license'
+        }
+        else {
+            $unknownLicenses = @($allowedLicenses | Where-Object { $supportedLicenses -notcontains $_ })
+
+            if ($unknownLicenses.Count -gt 0) {
+                Fail ("external-skills.json policy.allowedLicenses contains unsupported license(s): " + ($unknownLicenses -join ', '))
+            }
+            else {
+                Pass 'external-skills.json policy.allowedLicenses is a subset of the supported licenses'
+            }
+        }
+
+        if ($allowedLicenses -contains 'CC-BY-SA' -or $allowedLicenses -contains 'CC-BY-SA-4.0') {
+            Fail 'external-skills.json must not allow CC-BY-SA licenses'
+        }
+        else {
+            Pass 'external-skills.json blocks CC-BY-SA by omission'
+        }
+
+        if ($allowedRisks -contains 'offensive') {
+            Fail 'external-skills.json must not allow risk: offensive'
+        }
+        else {
+            Pass 'external-skills.json blocks risk: offensive by omission'
+        }
+
+        if ($policy.disallowSymlinks -eq $true) {
+            Pass 'external-skills.json requires symlink rejection'
+        }
+        else {
+            Fail 'external-skills.json policy.disallowSymlinks must be true'
+        }
+
+        foreach ($source in @($externalManifest.sources)) {
+            if ($source.commit -match '^[0-9a-f]{40}$') {
+                Pass "external source $($source.alias) is pinned to a 40-character commit SHA"
+            }
+            else {
+                Fail "external source $($source.alias) commit must be a 40-character lowercase SHA"
+            }
+
+            if ($source.ref -match '^(main|master|HEAD|develop|dev)$') {
+                Fail "external source $($source.alias) ref '$($source.ref)' is a branch name; pin a release tag"
+            }
+            else {
+                Pass "external source $($source.alias) ref is not a floating branch"
+            }
+
+            foreach ($skill in @($source.skills)) {
+                $declaredCount++
+                $localName = if ($skill.PSObject.Properties.Name -contains 'localName' -and -not [string]::IsNullOrWhiteSpace($skill.localName)) {
+                    [string]$skill.localName
+                }
+                else {
+                    [string]$skill.id
+                }
+
+                $key = "$($source.alias)/$localName"
+                $declaredExternal[$key] = $true
+                $skillDir = Join-Path -Path $externalRoot -ChildPath $source.alias
+                $skillDir = Join-Path -Path $skillDir -ChildPath $localName
+                $skillFile = Join-Path -Path $skillDir -ChildPath 'SKILL.md'
+                $artifact = "ai-tooling/skills-external/$($source.alias)/$localName/SKILL.md"
+
+                if (-not (Test-Path -LiteralPath $skillFile -PathType Leaf)) {
+                    Fail "external skill $key is declared in the manifest but missing on disk"
+                    continue
+                }
+
+                Pass "external skill $key has SKILL.md"
+
+                $reparse = @(
+                    Get-ChildItem -LiteralPath $skillDir -Force -Recurse |
+                        Where-Object { $_.Attributes -band [System.IO.FileAttributes]::ReparsePoint }
+                )
+
+                if ($reparse.Count -gt 0) {
+                    Fail "external skill $key contains a symlink or reparse point"
+                }
+                else {
+                    Pass "external skill $key contains no symlinks"
+                }
+
+                $declaredLicense = if ($skill.PSObject.Properties.Name -contains 'license') { $skill.license } else { $null }
+                $license = Get-ExternalNormalizedLicense -License ([string]$declaredLicense)
+
+                if ([string]::IsNullOrWhiteSpace($license) -or $license -eq 'CC-BY-SA' -or $allowedLicenses -notcontains $license) {
+                    Fail "external skill $key license '$declaredLicense' is missing or not allowed"
+                }
+                else {
+                    Pass "external skill $key license $license is allowed"
+                }
+
+                $declaredRisk = if ($skill.PSObject.Properties.Name -contains 'risk') { $skill.risk } else { $null }
+                $risk = [string]$declaredRisk
+
+                if ($risk -eq 'offensive' -or $allowedRisks -notcontains $risk) {
+                    Fail "external skill $key risk '$risk' is not allowed"
+                }
+                else {
+                    Pass "external skill $key risk $risk is allowed"
+                }
+
+                $allowScripts = $false
+
+                if ($skill.PSObject.Properties.Name -contains 'allowScripts') {
+                    $allowScripts = [bool]$skill.allowScripts
+                }
+
+                if ($policy.disallowExecutableScriptsByDefault -and -not $allowScripts) {
+                    $blocked = @('.sh', '.ps1', '.py', '.js', '.bat', '.cmd', '.exe')
+                    $executables = @(
+                        Get-ChildItem -LiteralPath $skillDir -File -Force -Recurse |
+                            Where-Object { $blocked -contains $_.Extension.ToLowerInvariant() }
+                    )
+
+                    if ($executables.Count -gt 0) {
+                        Fail "external skill $key contains unreviewed executable scripts"
+                    }
+                    else {
+                        Pass "external skill $key has no unreviewed executable scripts"
+                    }
+                }
+
+                try {
+                    $digest = Get-ExternalTreeSha256 -Directory $skillDir
+                    $expected = if ($skill.PSObject.Properties.Name -contains 'treeSha256') { [string]$skill.treeSha256 } else { $null }
+
+                    if ([string]::IsNullOrWhiteSpace($expected)) {
+                        Fail "external skill $key is missing treeSha256"
+                    }
+                    elseif ($digest -ne $expected) {
+                        Fail "external skill $key SHA-256 digest mismatch"
+                    }
+                    else {
+                        Pass "external skill $key SHA-256 digest matches the manifest"
+                    }
+                }
+                catch {
+                    Fail "external skill $key digest check failed: $($_.Exception.Message)"
+                }
+
+                $findings = @(Get-ExternalStaticScanFindings -SkillDirectory $skillDir)
+
+                if ($findings.Count -gt 0) {
+                    Fail ("external skill $key failed the static security scan: " + ($findings -join '; '))
+                }
+                else {
+                    Pass "external skill $key passed the static security scan"
+                }
+
+                Test-IndexedIn `
+                    -IndexRelativePath 'ai-tooling/instructions.md' `
+                    -ArtifactRelativePath $artifact `
+                    -Label "external skill $key"
+
+                Test-IndexedIn `
+                    -IndexRelativePath 'ai-tooling/skills-external/README.md' `
+                    -ArtifactRelativePath $artifact `
+                    -Label "external skill $key"
+            }
+        }
+
+        if ($declaredCount -le $maxCurated -and $maxCurated -le 25) {
+            Pass "external skills count $declaredCount is within the curated cap of $maxCurated"
+        }
+        else {
+            Fail "external skills count $declaredCount exceeds the curated cap (maxCuratedSkills=$maxCurated, hard cap 25)"
+        }
+    }
+}
+
+if (Test-Path -LiteralPath $externalRoot -PathType Container) {
+    foreach ($aliasDir in @(Get-ChildItem -LiteralPath $externalRoot -Directory | Sort-Object Name)) {
+        foreach ($skillDir in @(Get-ChildItem -LiteralPath $aliasDir.FullName -Directory | Sort-Object Name)) {
+            $key = "$($aliasDir.Name)/$($skillDir.Name)"
+
+            if (-not $declaredExternal.ContainsKey($key)) {
+                Fail "vendored directory ai-tooling/skills-external/$key is not declared in external-skills.json"
+            }
+        }
+    }
+
+    $unexpectedFiles = @(
+        Get-ChildItem -LiteralPath $externalRoot -File |
+            Where-Object { $_.Name -notin @('README.md', 'THIRD_PARTY_NOTICES.md') }
+    )
+
+    foreach ($file in $unexpectedFiles) {
+        Fail "unexpected file in ai-tooling/skills-external/: $($file.Name)"
+    }
+
+    if ($declaredExternal.Count -eq 0) {
+        Pass 'no undeclared external skills are present'
+    }
+}
+
+Test-IndexedIn `
+    -IndexRelativePath 'ai-tooling/instructions.md' `
+    -ArtifactRelativePath 'ai-tooling/skills-external/README.md' `
+    -Label 'external skills index'
 
 # ---------------------------------------------------------------------------
 # Validation summary
