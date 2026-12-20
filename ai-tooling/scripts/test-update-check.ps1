@@ -131,51 +131,56 @@ function Start-MockGitHubApi {
             param($Port, $State)
 
             $listener = [System.Net.HttpListener]::new()
-            $listener.Prefixes.Add("http://127.0.0.1:$Port/")
-            $listener.Start()
+            try {
+                $listener.Prefixes.Add("http://127.0.0.1:$Port/")
+                $listener.Start()
 
-            $State.ready = $true
+                $State.ready = $true
 
-            while ($listener.IsListening) {
-                $pending = $listener.BeginGetContext($null, $null)
+                while ($listener.IsListening) {
+                    $pending = $listener.BeginGetContext($null, $null)
 
-                while (-not $pending.IsCompleted) {
-                    if ($State.stop) {
-                        $listener.Stop()
-                        return
+                    while (-not $pending.IsCompleted) {
+                        if ($State.stop) {
+                            $listener.Stop()
+                            return
+                        }
+                        Start-Sleep -Milliseconds 20
                     }
-                    Start-Sleep -Milliseconds 20
+
+                    $context = $listener.EndGetContext($pending)
+                    $request = $context.Request
+                    $response = $context.Response
+                    $path = $request.Url.AbsolutePath
+
+                    $State.request_count = [int]$State.request_count + 1
+                    [void]$State.requested_paths.Add($path)
+
+                    $delayMs = [int]$State.delay_ms
+                    if ($delayMs -gt 0) {
+                        Start-Sleep -Milliseconds $delayMs
+                    }
+
+                    $status = 404
+                    $body = '{"message":"Not Found"}'
+                    $routes = $State.routes
+
+                    if ($null -ne $routes -and $routes.ContainsKey($path)) {
+                        $route = $routes[$path]
+                        $status = [int]$route.status
+                        $body = [string]$route.body
+                    }
+
+                    $bytes = [System.Text.Encoding]::UTF8.GetBytes($body)
+                    $response.StatusCode = $status
+                    $response.ContentType = 'application/json; charset=utf-8'
+                    $response.ContentLength64 = $bytes.Length
+                    $response.OutputStream.Write($bytes, 0, $bytes.Length)
+                    $response.OutputStream.Close()
                 }
-
-                $context = $listener.EndGetContext($pending)
-                $request = $context.Request
-                $response = $context.Response
-                $path = $request.Url.AbsolutePath
-
-                $State.request_count = [int]$State.request_count + 1
-                [void]$State.requested_paths.Add($path)
-
-                $delayMs = [int]$State.delay_ms
-                if ($delayMs -gt 0) {
-                    Start-Sleep -Milliseconds $delayMs
-                }
-
-                $status = 404
-                $body = '{"message":"Not Found"}'
-                $routes = $State.routes
-
-                if ($null -ne $routes -and $routes.ContainsKey($path)) {
-                    $route = $routes[$path]
-                    $status = [int]$route.status
-                    $body = [string]$route.body
-                }
-
-                $bytes = [System.Text.Encoding]::UTF8.GetBytes($body)
-                $response.StatusCode = $status
-                $response.ContentType = 'application/json; charset=utf-8'
-                $response.ContentLength64 = $bytes.Length
-                $response.OutputStream.Write($bytes, 0, $bytes.Length)
-                $response.OutputStream.Close()
+            }
+            finally {
+                $listener.Close()
             }
         }).AddArgument($Port).AddArgument($state)
 
@@ -315,12 +320,20 @@ function Invoke-UpdateCheck {
     }
 
     $process = [System.Diagnostics.Process]::Start($startInfo)
-    $stdout = $process.StandardOutput.ReadToEnd()
-    $stderr = $process.StandardError.ReadToEnd()
-    $process.WaitForExit()
+    try {
+        $stdoutTask = $process.StandardOutput.ReadToEndAsync()
+        $stderrTask = $process.StandardError.ReadToEndAsync()
+        $process.WaitForExit()
+        $stdout = $stdoutTask.GetAwaiter().GetResult()
+        $stderr = $stderrTask.GetAwaiter().GetResult()
+        $exitCode = $process.ExitCode
+    }
+    finally {
+        $process.Dispose()
+    }
 
     return [pscustomobject]@{
-        ExitCode = $process.ExitCode
+        ExitCode = $exitCode
         StdOut   = $stdout
         StdErr   = $stderr
         Combined = ($stdout + $stderr)
