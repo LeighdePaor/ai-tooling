@@ -246,7 +246,7 @@ function Get-NormalizedLicense {
 
     switch -Regex ($compact) {
         '^(MIT|MIT LICENSE)$' { return 'MIT' }
-        '^(APACHE-2\.0|APACHE 2\.0|APACHE LICENSE,? VERSION 2\.0|APACHE-2)$' { return 'Apache-2.0' }
+        '^(APACHE-2\.0|APACHE 2\.0|APACHE 2|APACHE LICENSE,? VERSION 2\.0|APACHE-2)$' { return 'Apache-2.0' }
         '^(ISC|ISC LICENSE)$' { return 'ISC' }
         '^(BSD-2-CLAUSE|BSD 2-CLAUSE|BSD-2)$' { return 'BSD-2-Clause' }
         '^(BSD-3-CLAUSE|BSD 3-CLAUSE|BSD-3)$' { return 'BSD-3-Clause' }
@@ -315,6 +315,7 @@ function Get-TreeSha256 {
 
     $files = @(
         Get-ChildItem -LiteralPath $Directory -File -Force -Recurse |
+            Where-Object { $_.Name -notin @('.DS_Store', 'Thumbs.db') } |
             Sort-Object -Culture 'Invariant' {
                 Get-RelativePosixPath -FromDirectory $Directory -ToPath $_.FullName
             }
@@ -717,8 +718,19 @@ function Get-AllowlistedPathChanges {
         $null = New-Item -ItemType Directory -Path $tempDir -Force
         Invoke-Git -WorkingDirectory $tempDir -GitArgs @('init', '--quiet') | Out-Null
         Invoke-Git -WorkingDirectory $tempDir -GitArgs @('remote', 'add', 'origin', $Source.url) | Out-Null
-        Invoke-Git -WorkingDirectory $tempDir -GitArgs @('fetch', '--quiet', '--depth', '1', 'origin', $FromCommit) | Out-Null
-        Invoke-Git -WorkingDirectory $tempDir -GitArgs @('fetch', '--quiet', '--depth', '1', 'origin', $ToCommit) | Out-Null
+        try {
+            Invoke-Git -WorkingDirectory $tempDir -GitArgs @('fetch', '--quiet', '--depth', '1', 'origin', $FromCommit) | Out-Null
+        }
+        catch {
+            Invoke-Git -WorkingDirectory $tempDir -GitArgs @('fetch', '--quiet', 'origin', $FromCommit) | Out-Null
+        }
+
+        try {
+            Invoke-Git -WorkingDirectory $tempDir -GitArgs @('fetch', '--quiet', '--depth', '1', 'origin', $ToCommit) | Out-Null
+        }
+        catch {
+            Invoke-Git -WorkingDirectory $tempDir -GitArgs @('fetch', '--quiet', 'origin', $ToCommit) | Out-Null
+        }
 
         foreach ($skill in $skills) {
             $path = "$($Source.skillsPath)/$($skill.id)"
@@ -1081,7 +1093,8 @@ function Invoke-SyncExternalSkills {
     $stageRoot = Join-Path -Path ([System.IO.Path]::GetTempPath()) -ChildPath ("ai-tooling-ext-stage-" + [guid]::NewGuid())
     $fetchRoot = Join-Path -Path ([System.IO.Path]::GetTempPath()) -ChildPath ("ai-tooling-ext-fetch-" + [guid]::NewGuid())
     $liveRoot = Get-RepoPath -RelativePath 'ai-tooling/skills-external'
-    $backupRoot = Join-Path -Path ([System.IO.Path]::GetTempPath()) -ChildPath ("ai-tooling-ext-backup-" + [guid]::NewGuid())
+    $backupName = 'skills-external-backup-' + [guid]::NewGuid()
+    $backupRoot = Join-Path -Path (Split-Path -Parent $liveRoot) -ChildPath $backupName
     $vendored = @()
 
     try {
@@ -1180,16 +1193,16 @@ function Invoke-SyncExternalSkills {
         Write-Utf8File -Path (Join-Path -Path $stageRoot -ChildPath 'THIRD_PARTY_NOTICES.md') -Content ((New-ThirdPartyNotices -Vendored $vendored) + "`n")
 
         if (Test-Path -LiteralPath $liveRoot) {
-            Copy-SkillFiles -SourceDirectory $liveRoot -DestinationDirectory $backupRoot
+            Rename-Item -LiteralPath $liveRoot -NewName $backupName
         }
 
         try {
-            if (Test-Path -LiteralPath $liveRoot) {
-                Remove-Item -LiteralPath $liveRoot -Recurse -Force
-            }
-
             Copy-SkillFiles -SourceDirectory $stageRoot -DestinationDirectory $liveRoot
             Write-ManifestFile -Path $ManifestPath -Manifest $Manifest
+
+            if (Test-Path -LiteralPath $backupRoot) {
+                Remove-Item -LiteralPath $backupRoot -Recurse -Force
+            }
         }
         catch {
             if (Test-Path -LiteralPath $liveRoot) {
@@ -1197,7 +1210,7 @@ function Invoke-SyncExternalSkills {
             }
 
             if (Test-Path -LiteralPath $backupRoot) {
-                Copy-SkillFiles -SourceDirectory $backupRoot -DestinationDirectory $liveRoot
+                Rename-Item -LiteralPath $backupRoot -NewName (Split-Path -Path $liveRoot -Leaf)
             }
 
             throw
@@ -1208,9 +1221,21 @@ function Invoke-SyncExternalSkills {
         Write-Host 'Review git diff ai-tooling/skills-external/ and ai-tooling/external-skills.json before committing.'
     }
     finally {
-        foreach ($path in @($stageRoot, $fetchRoot, $backupRoot)) {
+        foreach ($path in @($stageRoot, $fetchRoot)) {
             if (Test-Path -LiteralPath $path) {
                 Remove-Item -LiteralPath $path -Recurse -Force -ErrorAction SilentlyContinue
+            }
+        }
+
+        # Never leave a same-volume backup folder under ai-tooling/. If rollback
+        # did not restore it, put the original tree back; otherwise delete it.
+        if (Test-Path -LiteralPath $backupRoot) {
+            if (-not (Test-Path -LiteralPath $liveRoot)) {
+                Rename-Item -LiteralPath $backupRoot -NewName (Split-Path -Path $liveRoot -Leaf) -ErrorAction SilentlyContinue
+            }
+
+            if (Test-Path -LiteralPath $backupRoot) {
+                Remove-Item -LiteralPath $backupRoot -Recurse -Force -ErrorAction SilentlyContinue
             }
         }
     }
