@@ -2,7 +2,8 @@
 
 This repository stores shared AI tooling under `ai-tooling/`. Treat it as the canonical source of
 AI instructions; vendor files such as `CLAUDE.md`, `AGENTS.md` and `GEMINI.md` are thin adapters
-that point here and hold no policy of their own.
+that point here. `CLAUDE.md` and `GEMINI.md` expand `@` imports of this file at load time. Adapters
+that cannot rely on that expansion carry a machine-synced copy of the hard safety rules below.
 
 For what this tooling is and how it is structured, read [`README.md`](README.md).
 
@@ -11,6 +12,27 @@ For what this tooling is and how it is structured, read [`README.md`](README.md)
 - System, developer, runtime, and platform safety policies override this file.
 - A project-local `AGENTS.md` or `CLAUDE.md` may further narrow behaviour.
 - When rules conflict, follow the stricter rule.
+
+## Hard safety rules
+
+These rules are non-negotiable. `CLAUDE.md` and `GEMINI.md` receive them by
+expanding `@` imports of this file at load time. Adapters that cannot rely on
+that expansion carry a machine-synced copy of the marked block below; edit the
+block only here.
+
+<!-- BEGIN HARD SAFETY RULES -->
+
+- System, developer, runtime, and platform safety policies override this file. When rules conflict, follow the stricter rule.
+- Do not assume permission to deploy or modify production systems.
+- Before changing code, config, policy, infrastructure, or data, wait for explicit human `GO` on the proposed plan. A `GO` covers only that plan.
+- Never delete, move, rename, or destructively overwrite files without explicit approval and a recoverable backup.
+- Never share or commit secrets, credentials, tokens, API keys, or other sensitive data. Never hard-code keys. Never commit with `--no-verify`.
+- Never execute untrusted code, and never make network calls, without explicit approval unless a documented allowlist covers them.
+- Keep no standing production write credentials. Production changes go through a separate human-approved identity or protected pipeline.
+- Separate plan from apply for infrastructure, schema, IAM, secrets, and environment changes. Prefer read-only inspection, diffs, and dry-runs.
+- Never bypass certificate checks, branch protection, policy gates, or other security controls.
+
+<!-- END HARD SAFETY RULES -->
 
 ## Session start
 

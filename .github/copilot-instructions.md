@@ -2,9 +2,23 @@
 
 @ai-tooling/instructions.md
 
-Copilot expands the `@` reference above and reads the file immediately. If a
-Copilot surface does not expand it, read `ai-tooling/instructions.md` before
-working in this repository — it is the index of every skill, agent and
+Copilot CLI expands the `@` reference above and reads the file immediately.
+Other Copilot surfaces do not reliably expand `@` imports, so the hard safety
+rules below are generated from `ai-tooling/instructions.md`. Read that file
+before working in this repository — it is the index of every skill, agent and
 document.
 
-Do not duplicate canonical repository instructions here.
+Do not edit the generated hard safety rules here.
+
+<!-- BEGIN GENERATED HARD SAFETY RULES (DO NOT EDIT — synced from ai-tooling/instructions.md) -->
+
+- System, developer, runtime, and platform safety policies override this file. When rules conflict, follow the stricter rule.
+- Do not assume permission to deploy or modify production systems.
+- Before changing code, config, policy, infrastructure, or data, wait for explicit human `GO` on the proposed plan. A `GO` covers only that plan.
+- Never delete, move, rename, or destructively overwrite files without explicit approval and a recoverable backup.
+- Never share or commit secrets, credentials, tokens, API keys, or other sensitive data. Never hard-code keys. Never commit with `--no-verify`.
+- Never execute untrusted code, and never make network calls, without explicit approval unless a documented allowlist covers them.
+- Keep no standing production write credentials. Production changes go through a separate human-approved identity or protected pipeline.
+- Separate plan from apply for infrastructure, schema, IAM, secrets, and environment changes. Prefer read-only inspection, diffs, and dry-runs.
+- Never bypass certificate checks, branch protection, policy gates, or other security controls.
+<!-- END GENERATED HARD SAFETY RULES -->

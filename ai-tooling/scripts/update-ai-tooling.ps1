@@ -13,9 +13,12 @@
     which release and commit is installed, so every update is a deliberate,
     reviewable change rather than a silently-floating reference to "latest".
 
-    This script also installs itself and check-ai-tooling-update.ps1 into
+    This script also installs itself, check-ai-tooling-update.ps1,
+    sync-external-skills.ps1 and hard-safety-rules.ps1 into
     ai-tooling/scripts/ in this repository, so future updates don't require
     re-fetching a bootstrap script from the web.
+    After vendoring, it refreshes the generated hard-safety-rules block in
+    adapters that do not reliably expand `@` imports at load time.
 
     Requires the GitHub CLI (`gh`), authenticated against the source
     repository.
@@ -217,10 +220,11 @@ try {
     #
     # Deliberately excludes scripts/ and work/: scripts/ manages
     # open-ai-tooling's own repo, not consumers (this script,
-    # check-ai-tooling-update.ps1 and sync-external-skills.ps1 are
-    # installed separately, below); work/ is always repo-local, never
-    # vendored content. Repo-local external-skills.json and
-    # skills-external/ customizations are preserved and never overwritten.
+    # check-ai-tooling-update.ps1, sync-external-skills.ps1 and
+    # hard-safety-rules.ps1 are installed separately, below);
+    # work/ is always repo-local, never vendored content. Repo-local
+    # external-skills.json and skills-external/ customizations are
+    # preserved and never overwritten.
     # -------------------------------------------------------------------
 
     $vendoredItems = @(
@@ -261,7 +265,7 @@ try {
     $scriptsPath = Join-Path -Path $Root -ChildPath 'ai-tooling/scripts'
     $null = New-Item -ItemType Directory -Path $scriptsPath -Force
 
-    foreach ($scriptName in @('update-ai-tooling.ps1', 'check-ai-tooling-update.ps1', 'sync-external-skills.ps1')) {
+    foreach ($scriptName in @('update-ai-tooling.ps1', 'check-ai-tooling-update.ps1', 'sync-external-skills.ps1', 'hard-safety-rules.ps1')) {
         $sourceScript = Join-Path -Path $sourceAiTooling -ChildPath "scripts/$scriptName"
 
         if (Test-Path -LiteralPath $sourceScript) {
@@ -402,7 +406,8 @@ Tools that expand `@` references — Claude Code and GitHub Copilot — load bot
 files automatically. Tools that do not: read `ai-tooling/core/instructions.md`
 first, then `ai-tooling/local/instructions.md`.
 
-Do not duplicate canonical instructions in this file.
+The hard safety rules below are generated from
+`ai-tooling/core/instructions.md`; do not edit them here.
 '@
 
 New-AdapterFileIfMissing -RelativePath 'CLAUDE.md' -Content @'
@@ -436,9 +441,11 @@ New-AdapterFileIfMissing -RelativePath '.github/copilot-instructions.md' -Conten
 Core instructions are vendored from open-ai-tooling; local instructions are
 specific to this repository and supplement — never replace — the core ones.
 
-Copilot expands `@` references and reads the files immediately. If a Copilot
-surface does not expand them, read `ai-tooling/core/instructions.md` first,
-then `ai-tooling/local/instructions.md`.
+Copilot CLI expands `@` references and reads the files immediately. Other
+Copilot surfaces do not reliably expand `@` imports, so the hard safety rules
+below are generated from `ai-tooling/core/instructions.md`. If a Copilot
+surface does not expand the imports, read `ai-tooling/core/instructions.md`
+first, then `ai-tooling/local/instructions.md`.
 '@
 
 New-AdapterFileIfMissing -RelativePath '.cursor/rules/ai-tooling.mdc' -Content @'
@@ -456,6 +463,9 @@ ones; they never replace them.
 
 Cursor resolves an `@` reference with its own tools rather than inlining the
 file, so the directive above is what makes this reliable.
+
+The hard safety rules below are generated from
+`ai-tooling/core/instructions.md`; do not edit them here.
 '@
 
 New-AdapterFileIfMissing -RelativePath '.windsurf/rules/ai-tooling.md' -Content @'
@@ -468,7 +478,30 @@ ones; they never replace them.
 Windsurf has no file-import mechanism, so this rule is a directive rather than
 a transclusion — unlike the Claude, Copilot and Gemini adapters, it depends on
 the agent choosing to open the files.
+
+The hard safety rules below are generated from
+`ai-tooling/core/instructions.md`; do not edit them here.
 '@
+
+# ---------------------------------------------------------------------------
+# Generated hard safety rules
+#
+# Copied from the vendored core instructions into every adapter that does not
+# reliably expand `@` at load time. Existing adapters are updated in place;
+# CLAUDE.md and GEMINI.md keep their load-time imports and are left alone.
+# ---------------------------------------------------------------------------
+
+$hardSafetyRulesHelper = Join-Path -Path $Root -ChildPath 'ai-tooling/scripts/hard-safety-rules.ps1'
+
+if (-not (Test-Path -LiteralPath $hardSafetyRulesHelper -PathType Leaf)) {
+    throw "Required helper script is missing after update: $hardSafetyRulesHelper"
+}
+
+. $hardSafetyRulesHelper
+
+Write-Host ""
+Write-Host "Syncing generated hard safety rules..."
+Sync-AiToolingHardSafetyRules -Root $Root
 
 # ---------------------------------------------------------------------------
 # Version manifest

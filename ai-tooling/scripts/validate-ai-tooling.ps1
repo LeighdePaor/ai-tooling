@@ -152,6 +152,14 @@ repository root explicitly:
 
 $Root = Resolve-RepositoryRoot -ExplicitRoot $Root
 
+$hardSafetyRulesHelper = Join-Path -Path $PSScriptRoot -ChildPath 'hard-safety-rules.ps1'
+
+if (-not (Test-Path -LiteralPath $hardSafetyRulesHelper -PathType Leaf)) {
+    throw "Required helper script is missing: $hardSafetyRulesHelper"
+}
+
+. $hardSafetyRulesHelper
+
 # ---------------------------------------------------------------------------
 # Validation state
 # ---------------------------------------------------------------------------
@@ -264,7 +272,10 @@ $requiredFiles = @(
 
     # Pre-commit secrets check (installed as a git hook by setup)
     'ai-tooling/scripts/check-no-secrets.ps1',
-    'ai-tooling/scripts/sync-external-skills.ps1'
+    'ai-tooling/scripts/sync-external-skills.ps1',
+
+    # Shared extract/sync helpers for generated hard safety rules
+    'ai-tooling/scripts/hard-safety-rules.ps1'
 )
 
 # ---------------------------------------------------------------------------
@@ -443,6 +454,81 @@ if (Test-Path -LiteralPath $cursorPath -PathType Leaf) {
     }
     else {
         Warn 'Cursor adapter does not declare alwaysApply: true'
+    }
+}
+
+# ---------------------------------------------------------------------------
+# Hard safety rules
+#
+# The canonical block lives only in the instructions file. CLAUDE.md and
+# GEMINI.md expand `@` imports at load time, so they must keep those imports
+# and must not be treated as generated-block carriers. Every other adapter
+# that is present must carry a generated copy that matches the canonical
+# block byte-for-byte after LF normalization.
+# ---------------------------------------------------------------------------
+
+$canonicalHardSafety = $null
+
+try {
+    $canonicalHardSafety = Get-AiToolingCanonicalHardSafetyRules -Root $Root
+    Pass "$($canonicalHardSafety.RelativePath) has a valid hard-safety-rules block"
+}
+catch {
+    Fail $_.Exception.Message
+}
+
+foreach ($relative in $script:HardSafetyAtExpandingAdapters) {
+    $path = Get-RepoPath -RelativePath $relative
+
+    if (-not (Test-Path -LiteralPath $path -PathType Leaf)) {
+        continue
+    }
+
+    $content = Get-Content -LiteralPath $path -Raw
+
+    if ($null -eq $content) {
+        $content = ''
+    }
+
+    $expectedImport = if ($relative -eq 'GEMINI.md') {
+        '(?m)^\s*@\./ai-tooling/instructions\.md\s*$'
+    }
+    else {
+        '(?m)^\s*@ai-tooling/instructions\.md\s*$'
+    }
+
+    if ($content -match $expectedImport) {
+        Pass "$relative preserves its @ load-time import"
+    }
+    else {
+        Fail "$relative no longer preserves its @ load-time import of the canonical instructions"
+    }
+}
+
+if ($null -ne $canonicalHardSafety) {
+    foreach ($relative in $script:HardSafetyInlineAdapters) {
+        $path = Get-RepoPath -RelativePath $relative
+
+        if (-not (Test-Path -LiteralPath $path -PathType Leaf)) {
+            continue
+        }
+
+        $content = Get-Content -LiteralPath $path -Raw
+
+        if ($null -eq $content) {
+            $content = ''
+        }
+
+        try {
+            $null = Test-AiToolingGeneratedHardSafetyRulesMatch `
+                -AdapterContent $content `
+                -ExpectedInner $canonicalHardSafety.Inner `
+                -AdapterRelativePath $relative
+            Pass "$relative generated hard safety rules match $($canonicalHardSafety.RelativePath)"
+        }
+        catch {
+            Fail $_.Exception.Message
+        }
     }
 }
 

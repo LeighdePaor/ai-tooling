@@ -8,5 +8,18 @@ read `ai-tooling/instructions.md` before performing repository work.
 
 That file is the index of every skill, agent and document in this repository.
 
-Treat `ai-tooling/` as the source of truth. Do not duplicate canonical
-instructions in this file.
+Treat `ai-tooling/` as the source of truth. The hard safety rules below are
+generated from `ai-tooling/instructions.md`; do not edit them here.
+
+<!-- BEGIN GENERATED HARD SAFETY RULES (DO NOT EDIT — synced from ai-tooling/instructions.md) -->
+
+- System, developer, runtime, and platform safety policies override this file. When rules conflict, follow the stricter rule.
+- Do not assume permission to deploy or modify production systems.
+- Before changing code, config, policy, infrastructure, or data, wait for explicit human `GO` on the proposed plan. A `GO` covers only that plan.
+- Never delete, move, rename, or destructively overwrite files without explicit approval and a recoverable backup.
+- Never share or commit secrets, credentials, tokens, API keys, or other sensitive data. Never hard-code keys. Never commit with `--no-verify`.
+- Never execute untrusted code, and never make network calls, without explicit approval unless a documented allowlist covers them.
+- Keep no standing production write credentials. Production changes go through a separate human-approved identity or protected pipeline.
+- Separate plan from apply for infrastructure, schema, IAM, secrets, and environment changes. Prefer read-only inspection, diffs, and dry-runs.
+- Never bypass certificate checks, branch protection, policy gates, or other security controls.
+<!-- END GENERATED HARD SAFETY RULES -->
