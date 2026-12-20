@@ -77,6 +77,14 @@ upstream commit, then sync, verify, and index it. See
 [`ai-tooling/skills-external/README.md`](ai-tooling/skills-external/README.md)
 for the add / pin / verify / upgrade commands.
 
+The upstream catalog is
+[`sickn33/agentic-awesome-skills`](https://github.com/sickn33/agentic-awesome-skills),
+created and maintained by [@sickn33](https://github.com/sickn33). Upstream
+tooling is MIT-licensed; original catalog prose is CC BY 4.0. Individual skill
+authors, source repositories, and licenses are credited in
+[`ai-tooling/skills-external/THIRD_PARTY_NOTICES.md`](ai-tooling/skills-external/THIRD_PARTY_NOTICES.md)
+when those skills are synced.
+
 ## Authoring the tooling
 
 - **[`skill-creation`](ai-tooling/skills/skill-creation/SKILL.md)** — scaffolds a new skill under

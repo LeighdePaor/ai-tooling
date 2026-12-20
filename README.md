@@ -423,6 +423,13 @@ currently committed copy untouched.
 is generated into `ai-tooling/skills-external/THIRD_PARTY_NOTICES.md`. This
 repository remains MIT-licensed for first-party content.
 
+The curated upstream catalog is
+[`sickn33/agentic-awesome-skills`](https://github.com/sickn33/agentic-awesome-skills),
+created and maintained by [@sickn33](https://github.com/sickn33). Upstream
+tooling is MIT-licensed; original catalog prose is CC BY 4.0. Individual
+vendored skills keep their own authors, `source_repo`, and licenses, which are
+recorded in `THIRD_PARTY_NOTICES.md` when those skills are synced.
+
 ## Adding an agent
 
 Place the canonical definition under `ai-tooling/agents/`, for example
@@ -584,3 +591,10 @@ This repository is MIT-licensed. See [`LICENSE`](LICENSE).
 Skills vendored under `ai-tooling/skills-external/` keep their own upstream
 licenses. Those licenses are recorded in
 [`ai-tooling/skills-external/THIRD_PARTY_NOTICES.md`](ai-tooling/skills-external/THIRD_PARTY_NOTICES.md).
+
+Credit for the curated upstream catalog goes to
+[@sickn33](https://github.com/sickn33), creator and maintainer of
+[`sickn33/agentic-awesome-skills`](https://github.com/sickn33/agentic-awesome-skills).
+That catalog's original code and tooling are MIT-licensed; its original written
+content is CC BY 4.0. When a skill is synced, its individual author,
+`source_repo`, and license are recorded in `THIRD_PARTY_NOTICES.md`.

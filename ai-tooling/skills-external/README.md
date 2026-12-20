@@ -7,7 +7,12 @@ indexed from [`../instructions.md`](../instructions.md).
 
 The current pin is `sickn33/agentic-awesome-skills` release `v22.9.0` at commit `7ac54cd31352d4f75067adf8b01758478c8f93ec`. The allowlist is empty until a skill has been reviewed, license-gated, and synced.
 
-Attribution for any vendored skill lives in
+Credit: this catalog is created and maintained by
+[@sickn33](https://github.com/sickn33) at
+[`sickn33/agentic-awesome-skills`](https://github.com/sickn33/agentic-awesome-skills).
+Upstream tooling is MIT-licensed; original catalog prose is CC BY 4.0.
+Individual vendored skills keep their own authors, source repositories, and
+licenses. Full attribution lives in
 [`THIRD_PARTY_NOTICES.md`](THIRD_PARTY_NOTICES.md).
 
 ## Available
