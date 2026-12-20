@@ -61,7 +61,9 @@ documents to be opened on demand — is what makes the guarantee affordable.
 | Path | Holds |
 | --- | --- |
 | [`instructions.md`](instructions.md) | Canonical shared instructions, and the index of everything below. |
-| [`skills/`](skills/README.md) | Reusable workflows, one directory each, entry point `SKILL.md`. |
+| [`skills/`](skills/README.md) | First-party reusable workflows, one directory each, entry point `SKILL.md`. |
+| [`skills-external/`](skills-external/README.md) | Curated third-party skills, SHA-pinned via [`external-skills.json`](external-skills.json). Isolated from `skills/`. |
+| [`external-skills.json`](external-skills.json) | Allowlist, license/risk policy, upstream tag, and 40-character commit pin. |
 | [`agents/`](agents/README.md) | Canonical agent definitions. Vendor agent files adapt to these. |
 | [`docs/`](docs/README.md) | `reference/` for stable technical knowledge, `operations/` for runbooks. |
 | [`templates/`](templates/) | Reusable output shapes — plan, PR summary, deploy rollback. |

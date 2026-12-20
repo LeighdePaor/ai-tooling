@@ -1,0 +1,33 @@
+{
+  "$schema": "./external-skills.schema.json",
+  "schemaVersion": 1,
+  "policy": {
+    "maxCuratedSkills": 25,
+    "allowedRisks": [
+      "none",
+      "safe"
+    ],
+    "allowedLicenses": [
+      "MIT",
+      "Apache-2.0",
+      "ISC",
+      "BSD-2-Clause",
+      "BSD-3-Clause",
+      "CC-BY-4.0"
+    ],
+    "disallowSymlinks": true,
+    "disallowExecutableScriptsByDefault": true
+  },
+  "sources": [
+    {
+      "alias": "aas",
+      "repo": "sickn33/agentic-awesome-skills",
+      "url": "https://github.com/sickn33/agentic-awesome-skills",
+      "ref": "v22.9.0",
+      "commit": "7ac54cd31352d4f75067adf8b01758478c8f93ec",
+      "skillsPath": "skills",
+      "defaultContentLicense": "CC-BY-4.0",
+      "skills": []
+    }
+  ]
+}

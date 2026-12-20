@@ -216,9 +216,11 @@ try {
     # Vendor the shareable content into ai-tooling/core/
     #
     # Deliberately excludes scripts/ and work/: scripts/ manages
-    # open-ai-tooling's own repo, not consumers (this script and
-    # check-ai-tooling-update.ps1 are installed separately, below);
-    # work/ is always repo-local, never vendored content.
+    # open-ai-tooling's own repo, not consumers (this script,
+    # check-ai-tooling-update.ps1 and sync-external-skills.ps1 are
+    # installed separately, below); work/ is always repo-local, never
+    # vendored content. Repo-local external-skills.json and
+    # skills-external/ customizations are preserved and never overwritten.
     # -------------------------------------------------------------------
 
     $vendoredItems = @(
@@ -259,7 +261,7 @@ try {
     $scriptsPath = Join-Path -Path $Root -ChildPath 'ai-tooling/scripts'
     $null = New-Item -ItemType Directory -Path $scriptsPath -Force
 
-    foreach ($scriptName in @('update-ai-tooling.ps1', 'check-ai-tooling-update.ps1')) {
+    foreach ($scriptName in @('update-ai-tooling.ps1', 'check-ai-tooling-update.ps1', 'sync-external-skills.ps1')) {
         $sourceScript = Join-Path -Path $sourceAiTooling -ChildPath "scripts/$scriptName"
 
         if (Test-Path -LiteralPath $sourceScript) {
@@ -278,11 +280,53 @@ try {
             Write-Host "CREATE  ai-tooling/scripts/$scriptName"
         }
     }
+
+    # Schema is tooling, not a repo-local customization. Refresh it on update.
+    $sourceSchema = Join-Path -Path $sourceAiTooling -ChildPath 'external-skills.schema.json'
+    $destSchema = Join-Path -Path $Root -ChildPath 'ai-tooling/external-skills.schema.json'
+
+    if (Test-Path -LiteralPath $sourceSchema -PathType Leaf) {
+        Copy-Item -LiteralPath $sourceSchema -Destination $destSchema -Force
+        Write-Host "CREATE  ai-tooling/external-skills.schema.json"
+    }
 }
 finally {
     if (Test-Path -LiteralPath $tempDir) {
         Remove-Item -LiteralPath $tempDir -Recurse -Force
     }
+}
+
+# ---------------------------------------------------------------------------
+# Preserve repo-local external skill customizations
+#
+# external-skills.json and skills-external/ belong to the consuming
+# repository. An update installs the sync script and schema, but never
+# overwrites a local allowlist or vendored third-party skills.
+# ---------------------------------------------------------------------------
+
+$externalManifestPath = Join-Path -Path $Root -ChildPath 'ai-tooling/external-skills.json'
+$externalSkillsPath = Join-Path -Path $Root -ChildPath 'ai-tooling/skills-external'
+$null = New-Item -ItemType Directory -Path $externalSkillsPath -Force
+
+if (-not (Test-Path -LiteralPath $externalManifestPath)) {
+    Set-Content -LiteralPath $externalManifestPath -Encoding utf8NoBOM -Value @'
+{
+  "$schema": "./external-skills.schema.json",
+  "schemaVersion": 1,
+  "policy": {
+    "maxCuratedSkills": 25,
+    "allowedRisks": ["none", "safe"],
+    "allowedLicenses": ["MIT", "Apache-2.0", "ISC", "BSD-2-Clause", "BSD-3-Clause", "CC-BY-4.0"],
+    "disallowSymlinks": true,
+    "disallowExecutableScriptsByDefault": true
+  },
+  "sources": []
+}
+'@
+    Write-Host "CREATE  ai-tooling/external-skills.json"
+}
+else {
+    Write-Host "EXISTS  ai-tooling/external-skills.json (preserved)"
 }
 
 # ---------------------------------------------------------------------------
