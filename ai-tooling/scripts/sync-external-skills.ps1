@@ -566,6 +566,10 @@ function Read-ExternalSkillsManifest {
 
     $manifest = Get-Content -LiteralPath $ManifestPath -Raw | ConvertFrom-Json
 
+    if ($null -eq $manifest) {
+        throw "Manifest is empty or invalid JSON: $ManifestPath"
+    }
+
     if ($manifest.schemaVersion -ne 1) {
         throw "Unsupported external-skills schemaVersion '$($manifest.schemaVersion)'."
     }
@@ -602,11 +606,9 @@ function Get-RemoteTagCommit {
         [string]$Tag
     )
 
-    $lines = @(git ls-remote $Url "refs/tags/$Tag" "refs/tags/$Tag^{}" 2>$null)
-
-    if ($LASTEXITCODE -ne 0) {
-        throw "Unable to query tags from $Url."
-    }
+    # Assign first: wrapping Invoke-Git in @() nests its unary-comma array.
+    $lines = Invoke-Git -GitArgs @('ls-remote', $Url, "refs/tags/$Tag", "refs/tags/$Tag^{}")
+    $lines = @($lines | ForEach-Object { "$_" })
 
     $peeledSuffix = "refs/tags/$Tag^{}"
     $plainSuffix = "refs/tags/$Tag"
@@ -633,11 +635,9 @@ function Get-LatestRemoteTag {
         [string]$Url
     )
 
-    $lines = @(git ls-remote --tags --refs $Url 2>$null)
-
-    if ($LASTEXITCODE -ne 0) {
-        throw "Unable to list tags from $Url."
-    }
+    # Assign first: wrapping Invoke-Git in @() nests its unary-comma array.
+    $lines = Invoke-Git -GitArgs @('ls-remote', '--tags', '--refs', $Url)
+    $lines = @($lines | ForEach-Object { "$_" })
 
     $versions = @()
 
@@ -734,7 +734,8 @@ function Get-AllowlistedPathChanges {
 
         foreach ($skill in $skills) {
             $path = "$($Source.skillsPath)/$($skill.id)"
-            $diff = @(git -C $tempDir diff --name-only $FromCommit $ToCommit -- $path 2>$null | Where-Object { -not [string]::IsNullOrWhiteSpace($_) })
+            $diffOutput = Invoke-Git -WorkingDirectory $tempDir -GitArgs @('diff', '--name-only', $FromCommit, $ToCommit, '--', $path)
+            $diff = @($diffOutput | ForEach-Object { "$_" } | Where-Object { -not [string]::IsNullOrWhiteSpace($_) })
 
             if ($diff.Count -gt 0) {
                 $changed += $skill.id
