@@ -60,6 +60,89 @@ capabilities: [private-data, untrusted-input]
 "@
 Assert-True -Condition (-not (Test-AiToolingCapabilityTrifecta -Capabilities @($partial.Capabilities) -Hitl $partial.Hitl)) -Message 'two declared flags are not a trifecta'
 
+function Test-NoStrictModeCrash {
+    param(
+        [Parameter(Mandatory)]
+        [AllowEmptyString()]
+        [string]$Output
+    )
+
+    return ($Output -notmatch 'cannot be found on this object' -and $Output -notmatch 'PropertyNotFoundException')
+}
+
+function Invoke-CapabilityUnits {
+    param(
+        [Parameter(Mandatory)]
+        [ValidateNotNullOrEmpty()]
+        [string]$ManifestJson
+    )
+
+    $root = Join-Path -Path ([System.IO.Path]::GetTempPath()) -ChildPath ('ai-tooling-capability-test-' + [guid]::NewGuid())
+    $aiTooling = Join-Path -Path $root -ChildPath 'ai-tooling'
+    $utf8 = [System.Text.UTF8Encoding]::new($false)
+
+    try {
+        $null = New-Item -ItemType Directory -Path $aiTooling -Force
+        [System.IO.File]::WriteAllText((Join-Path -Path $aiTooling -ChildPath 'mcp-servers.json'), $ManifestJson, $utf8)
+        $units = @(Get-AiToolingCapabilityUnits -Root $root)
+        return [pscustomobject]@{
+            Threw  = $false
+            Output = ''
+            Units  = $units
+        }
+    }
+    catch {
+        return [pscustomobject]@{
+            Threw  = $true
+            Output = [string]$_
+            Units  = @()
+        }
+    }
+    finally {
+        if (Test-Path -LiteralPath $root) {
+            Remove-Item -LiteralPath $root -Recurse -Force -ErrorAction SilentlyContinue
+        }
+    }
+}
+
+$nullManifest = Invoke-CapabilityUnits -ManifestJson "null`n"
+Assert-True -Condition (-not $nullManifest.Threw -and (Test-NoStrictModeCrash -Output $nullManifest.Output) -and @($nullManifest.Units | Where-Object { $_.Kind -eq 'mcp' }).Count -eq 0) -Message 'null mcp-servers.json does not throw and yields no MCP units'
+
+$missingServers = Invoke-CapabilityUnits -ManifestJson "{ `"schemaVersion`": 1 }`n"
+Assert-True -Condition (-not $missingServers.Threw -and (Test-NoStrictModeCrash -Output $missingServers.Output) -and @($missingServers.Units | Where-Object { $_.Kind -eq 'mcp' }).Count -eq 0) -Message 'mcp-servers.json without servers does not throw and yields no MCP units'
+
+$emptyObject = Invoke-CapabilityUnits -ManifestJson "{}`n"
+Assert-True -Condition (-not $emptyObject.Threw -and (Test-NoStrictModeCrash -Output $emptyObject.Output) -and @($emptyObject.Units | Where-Object { $_.Kind -eq 'mcp' }).Count -eq 0) -Message 'empty-object mcp-servers.json does not throw and yields no MCP units'
+
+$unnamed = Invoke-CapabilityUnits -ManifestJson @'
+{
+  "schemaVersion": 1,
+  "servers": [
+    {
+      "capabilities": ["private-data"],
+      "hitl": "none"
+    }
+  ]
+}
+'@
+$unnamedMcp = @($unnamed.Units | Where-Object { $_.Kind -eq 'mcp' })
+Assert-True -Condition (-not $unnamed.Threw -and (Test-NoStrictModeCrash -Output $unnamed.Output) -and $unnamedMcp.Count -eq 1 -and [string]$unnamedMcp[0].Name -eq '') -Message 'MCP server without a name is recorded with an empty unit name'
+
+$named = Invoke-CapabilityUnits -ManifestJson @'
+{
+  "schemaVersion": 1,
+  "servers": [
+    {
+      "name": "docs",
+      "capabilities": ["untrusted-input"],
+      "hitl": "required"
+    }
+  ]
+}
+'@
+$namedMcp = @($named.Units | Where-Object { $_.Kind -eq 'mcp' })
+Assert-True -Condition (-not $named.Threw -and $namedMcp.Count -eq 1 -and [string]$namedMcp[0].Name -eq 'docs' -and [string]$namedMcp[0].Hitl -eq 'required') -Message 'named MCP server is still loaded into capability units'
+
 if ($failures -gt 0) {
     Write-Host "Capability control tests FAILED with $failures failure(s)."
     exit 1

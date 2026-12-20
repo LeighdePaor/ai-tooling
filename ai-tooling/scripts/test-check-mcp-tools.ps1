@@ -129,6 +129,88 @@ try {
     $unpinnedVerify = Invoke-McpCheck -RepoRoot $tempRoot -Mode Verify
     Assert-True -Condition ($unpinnedVerify.ExitCode -ne 0) -Message '-Verify fails on latest / unversioned npx servers'
     $null = $emptyHashUpdate
+
+    function Test-NoStrictModeCrash {
+        param(
+            [Parameter(Mandatory)]
+            [string]$Output
+        )
+
+        return ($Output -notmatch 'cannot be found on this object' -and $Output -notmatch 'PropertyNotFoundException')
+    }
+
+    [System.IO.File]::WriteAllText($manifestPath, $pinned, $utf8)
+    $restore = Invoke-McpCheck -RepoRoot $tempRoot -Mode Update
+    Assert-True -Condition ($restore.ExitCode -eq 0) -Message '-Update restores a valid pin before StrictMode edge cases'
+
+    $adapterPath = Join-Path -Path $tempRoot -ChildPath '.mcp.json'
+    [System.IO.File]::WriteAllText($adapterPath, "null`n", $utf8)
+    $nullAdapter = Invoke-McpCheck -RepoRoot $tempRoot -Mode Verify
+    Assert-True -Condition ($nullAdapter.ExitCode -eq 0 -and (Test-NoStrictModeCrash -Output $nullAdapter.Output)) -Message '-Verify skips a JSON-null adapter config without a StrictMode crash'
+
+    [System.IO.File]::WriteAllText($adapterPath, "[]`n", $utf8)
+    $arrayAdapter = Invoke-McpCheck -RepoRoot $tempRoot -Mode Verify
+    Assert-True -Condition ($arrayAdapter.ExitCode -eq 0 -and (Test-NoStrictModeCrash -Output $arrayAdapter.Output)) -Message '-Verify skips an empty-array adapter config without a StrictMode crash'
+
+    [System.IO.File]::WriteAllText($adapterPath, "{}`n", $utf8)
+    $emptyObjectAdapter = Invoke-McpCheck -RepoRoot $tempRoot -Mode Verify
+    Assert-True -Condition ($emptyObjectAdapter.ExitCode -eq 0 -and (Test-NoStrictModeCrash -Output $emptyObjectAdapter.Output)) -Message '-Verify skips an empty-object adapter config without a StrictMode crash'
+    Remove-Item -LiteralPath $adapterPath -Force
+
+    [System.IO.File]::WriteAllText($manifestPath, "{}`n", $utf8)
+    $missingSchema = Invoke-McpCheck -RepoRoot $tempRoot -Mode Verify
+    Assert-True -Condition ($missingSchema.ExitCode -ne 0 -and $missingSchema.Output -match 'schemaVersion' -and (Test-NoStrictModeCrash -Output $missingSchema.Output)) -Message '-Verify fails cleanly when schemaVersion is missing'
+
+    [System.IO.File]::WriteAllText($manifestPath, "{ `"schemaVersion`": 1 }`n", $utf8)
+    $missingServers = Invoke-McpCheck -RepoRoot $tempRoot -Mode Verify
+    Assert-True -Condition ($missingServers.ExitCode -ne 0 -and $missingServers.Output -match "missing 'servers'" -and (Test-NoStrictModeCrash -Output $missingServers.Output)) -Message '-Verify fails cleanly when servers is missing'
+
+    $unnamedServer = @'
+{
+  "schemaVersion": 1,
+  "servers": [
+    {
+      "source": "pkg:example/docs",
+      "version": "1.2.3",
+      "transport": "stdio",
+      "owner": "platform",
+      "approvedDate": "2026-12-20",
+      "tools": [],
+      "toolsHash": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+    }
+  ]
+}
+'@
+    [System.IO.File]::WriteAllText($manifestPath, $unnamedServer, $utf8)
+    $missingServerName = Invoke-McpCheck -RepoRoot $tempRoot -Mode Verify
+    Assert-True -Condition ($missingServerName.ExitCode -ne 0 -and $missingServerName.Output -match 'missing a name' -and (Test-NoStrictModeCrash -Output $missingServerName.Output)) -Message '-Verify fails cleanly when a server entry has no name'
+
+    $unnamedTool = @'
+{
+  "schemaVersion": 1,
+  "servers": [
+    {
+      "name": "docs",
+      "source": "pkg:example/docs",
+      "version": "1.2.3",
+      "transport": "stdio",
+      "owner": "platform",
+      "approvedDate": "2026-12-20",
+      "tools": [
+        {
+          "description": "Return a document title.",
+          "inputSchema": { "type": "object" }
+        }
+      ],
+      "toolsHash": ""
+    }
+  ]
+}
+'@
+    [System.IO.File]::WriteAllText($manifestPath, $unnamedTool, $utf8)
+    $unnamedToolUpdate = Invoke-McpCheck -RepoRoot $tempRoot -Mode Update
+    $missingToolName = Invoke-McpCheck -RepoRoot $tempRoot -Mode Verify
+    Assert-True -Condition ($unnamedToolUpdate.ExitCode -eq 0 -and $missingToolName.ExitCode -ne 0 -and $missingToolName.Output -match 'tool with no name' -and (Test-NoStrictModeCrash -Output $missingToolName.Output)) -Message '-Verify fails cleanly when a tool entry has no name'
 }
 finally {
     if (Test-Path -LiteralPath $tempRoot) {

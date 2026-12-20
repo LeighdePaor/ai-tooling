@@ -18,6 +18,32 @@
 
 Set-StrictMode -Version Latest
 
+function Test-AiToolingCapabilityJsonProperty {
+    param(
+        [Parameter()]
+        [AllowNull()]
+        $Object,
+
+        [Parameter(Mandatory)]
+        [ValidateNotNullOrEmpty()]
+        [string]$Name
+    )
+
+    if ($null -eq $Object) {
+        return $false
+    }
+
+    $properties = $Object.PSObject.Properties
+
+    if ($null -eq $properties) {
+        return $false
+    }
+
+    # Indexer lookup stays safe under StrictMode when the object has no properties.
+    # PSObject.Properties.Name throws in that case.
+    return ($null -ne $properties[$Name])
+}
+
 function ConvertTo-AiToolingCapabilityLf {
     param(
         [Parameter()]
@@ -179,22 +205,31 @@ function Get-AiToolingCapabilityUnits {
 
     if (Test-Path -LiteralPath $mcpPath -PathType Leaf) {
         $manifest = Get-Content -LiteralPath $mcpPath -Raw | ConvertFrom-Json
+        $servers = @()
 
-        foreach ($server in @($manifest.servers | Sort-Object -Culture 'Invariant' name)) {
+        if ($null -ne $manifest -and (Test-AiToolingCapabilityJsonProperty -Object $manifest -Name 'servers') -and $null -ne $manifest.servers) {
+            $servers = @($manifest.servers)
+        }
+
+        foreach ($server in $servers) {
+            if ($null -eq $server) {
+                continue
+            }
+
             $caps = @()
 
-            if ($server.PSObject.Properties.Name -contains 'capabilities') {
+            if (Test-AiToolingCapabilityJsonProperty -Object $server -Name 'capabilities') {
                 $caps = @($server.capabilities | ForEach-Object { ([string]$_).ToLowerInvariant() } | Sort-Object -Culture 'Invariant')
             }
 
             $hitl = 'none'
 
-            if ($server.PSObject.Properties.Name -contains 'hitl' -and -not [string]::IsNullOrWhiteSpace([string]$server.hitl)) {
+            if ((Test-AiToolingCapabilityJsonProperty -Object $server -Name 'hitl') -and -not [string]::IsNullOrWhiteSpace([string]$server.hitl)) {
                 $hitl = ([string]$server.hitl).ToLowerInvariant()
             }
 
             $units += [pscustomobject]@{
-                Name         = [string]$server.name
+                Name         = if (Test-AiToolingCapabilityJsonProperty -Object $server -Name 'name') { [string]$server.name } else { '' }
                 Kind         = 'mcp'
                 Path         = 'ai-tooling/mcp-servers.json'
                 Capabilities = $caps
