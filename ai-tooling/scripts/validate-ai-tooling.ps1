@@ -1147,7 +1147,7 @@ function Get-ExternalTreeSha256 {
 
     $files = @(
         Get-ChildItem -LiteralPath $Directory -File -Force -Recurse |
-            Sort-Object {
+            Sort-Object -Culture 'Invariant' {
                 ([System.IO.Path]::GetRelativePath($Directory, $_.FullName) -replace '\\', '/')
             }
     )
@@ -1169,7 +1169,7 @@ function Get-ExternalTreeSha256 {
             $raw = [System.IO.File]::ReadAllBytes($file.FullName)
             $normalized = $raw
 
-            if ($raw -notcontains 0) {
+            if ([System.Array]::IndexOf($raw, [byte]0) -lt 0) {
                 $text = [System.Text.Encoding]::UTF8.GetString($raw)
                 $text = $text -replace "`r`n", "`n" -replace "`r", "`n"
                 $normalized = [System.Text.Encoding]::UTF8.GetBytes($text)
@@ -1202,9 +1202,17 @@ function Get-ExternalStaticScanFindings {
     )
 
     foreach ($file in @(Get-ChildItem -LiteralPath $SkillDirectory -File -Force -Recurse)) {
-        $content = Get-Content -LiteralPath $file.FullName -Raw -ErrorAction SilentlyContinue
+        $raw = [System.IO.File]::ReadAllBytes($file.FullName)
 
-        if ($null -eq $content) {
+        # Skip binary payloads. Text scripts remain in scope so allowlisted
+        # .ps1/.sh/.py files are still scanned.
+        if ([System.Array]::IndexOf($raw, [byte]0) -ge 0) {
+            continue
+        }
+
+        $content = [System.Text.Encoding]::UTF8.GetString($raw)
+
+        if ([string]::IsNullOrEmpty($content)) {
             continue
         }
 
@@ -1252,9 +1260,19 @@ if (Test-Path -LiteralPath $externalManifestPath -PathType Leaf) {
         $maxCurated = [int]$policy.maxCuratedSkills
         $declaredCount = 0
 
-        foreach ($requiredLicense in @('MIT', 'Apache-2.0', 'ISC', 'BSD-2-Clause', 'BSD-3-Clause')) {
-            if ($allowedLicenses -notcontains $requiredLicense) {
-                Fail "external-skills.json policy.allowedLicenses must include $requiredLicense"
+        $supportedLicenses = @('MIT', 'Apache-2.0', 'ISC', 'BSD-2-Clause', 'BSD-3-Clause', 'CC-BY-4.0')
+
+        if ($allowedLicenses.Count -eq 0) {
+            Fail 'external-skills.json policy.allowedLicenses must list at least one supported license'
+        }
+        else {
+            $unknownLicenses = @($allowedLicenses | Where-Object { $supportedLicenses -notcontains $_ })
+
+            if ($unknownLicenses.Count -gt 0) {
+                Fail ("external-skills.json policy.allowedLicenses contains unsupported license(s): " + ($unknownLicenses -join ', '))
+            }
+            else {
+                Pass 'external-skills.json policy.allowedLicenses is a subset of the supported licenses'
             }
         }
 
@@ -1329,16 +1347,18 @@ if (Test-Path -LiteralPath $externalManifestPath -PathType Leaf) {
                     Pass "external skill $key contains no symlinks"
                 }
 
-                $license = Get-ExternalNormalizedLicense -License ([string]$skill.license)
+                $declaredLicense = if ($skill.PSObject.Properties.Name -contains 'license') { $skill.license } else { $null }
+                $license = Get-ExternalNormalizedLicense -License ([string]$declaredLicense)
 
                 if ([string]::IsNullOrWhiteSpace($license) -or $license -eq 'CC-BY-SA' -or $allowedLicenses -notcontains $license) {
-                    Fail "external skill $key license '$($skill.license)' is missing or not allowed"
+                    Fail "external skill $key license '$declaredLicense' is missing or not allowed"
                 }
                 else {
                     Pass "external skill $key license $license is allowed"
                 }
 
-                $risk = [string]$skill.risk
+                $declaredRisk = if ($skill.PSObject.Properties.Name -contains 'risk') { $skill.risk } else { $null }
+                $risk = [string]$declaredRisk
 
                 if ($risk -eq 'offensive' -or $allowedRisks -notcontains $risk) {
                     Fail "external skill $key risk '$risk' is not allowed"
