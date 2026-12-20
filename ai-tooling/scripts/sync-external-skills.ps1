@@ -195,6 +195,13 @@ function Invoke-Git {
         [string]$WorkingDirectory
     )
 
+    # Native git writes progress to stderr. With $ErrorActionPreference = 'Stop',
+    # redirecting that stream via 2>&1 can become a terminating error when
+    # $PSNativeCommandUseErrorActionPreference is enabled. Continue keeps stderr
+    # capturable; the exit code below still fails closed.
+    $ErrorActionPreference = 'Continue'
+    $PSNativeCommandUseErrorActionPreference = $false
+
     $output = if ([string]::IsNullOrWhiteSpace($WorkingDirectory)) {
         & git @GitArgs 2>&1
     }
@@ -308,7 +315,7 @@ function Get-TreeSha256 {
 
     $files = @(
         Get-ChildItem -LiteralPath $Directory -File -Force -Recurse |
-            Sort-Object {
+            Sort-Object -Culture 'Invariant' {
                 Get-RelativePosixPath -FromDirectory $Directory -ToPath $_.FullName
             }
     )
@@ -333,7 +340,7 @@ function Get-TreeSha256 {
 
             # Normalize text files to LF so the digest is identical on Windows
             # and Unix. A NUL byte marks the file as binary and leaves it raw.
-            if ($raw -notcontains 0) {
+            if ([System.Array]::IndexOf($raw, [byte]0) -lt 0) {
                 $text = [System.Text.Encoding]::UTF8.GetString($raw)
                 $text = $text -replace "`r`n", "`n" -replace "`r", "`n"
                 $normalized = [System.Text.Encoding]::UTF8.GetBytes($text)
@@ -358,12 +365,7 @@ function Get-StaticScanFindings {
     )
 
     $findings = @()
-    $textFiles = @(
-        Get-ChildItem -LiteralPath $SkillDirectory -File -Force -Recurse |
-            Where-Object {
-                $_.Extension.ToLowerInvariant() -in @('.md', '.txt', '.yml', '.yaml', '.json', '')
-            }
-    )
+    $scanFiles = @(Get-ChildItem -LiteralPath $SkillDirectory -File -Force -Recurse)
 
     $patterns = @(
         @{ Name = 'pipe-to-shell'; Regex = '(?i)(?:curl|wget|irm|iwr|Invoke-WebRequest|Invoke-RestMethod)\b[^\n]{0,200}\|\s*(?:sh|bash|zsh|iex|Invoke-Expression)\b' }
@@ -373,10 +375,18 @@ function Get-StaticScanFindings {
         @{ Name = 'base64-command'; Regex = '(?i)(?:base64\s+(?:-d|--decode)|FromBase64String)\b' }
     )
 
-    foreach ($file in $textFiles) {
-        $content = Get-Content -LiteralPath $file.FullName -Raw -ErrorAction SilentlyContinue
+    foreach ($file in $scanFiles) {
+        $raw = [System.IO.File]::ReadAllBytes($file.FullName)
 
-        if ($null -eq $content) {
+        # Skip binary payloads (images, archives, compiled files). Text scripts
+        # such as .ps1/.sh/.py are scanned because they are the usual payload path.
+        if ([System.Array]::IndexOf($raw, [byte]0) -ge 0) {
+            continue
+        }
+
+        $content = [System.Text.Encoding]::UTF8.GetString($raw)
+
+        if ([string]::IsNullOrEmpty($content)) {
             continue
         }
 
@@ -460,7 +470,12 @@ function Assert-SkillGates {
         throw "Skill '$($Skill.id)' SKILL.md is missing a description field."
     }
 
-    $declaredLicense = Get-NormalizedLicense -License ([string]$Skill.license)
+    $declaredLicense = if ($Skill.PSObject.Properties.Name -contains 'license') {
+        Get-NormalizedLicense -License ([string]$Skill.license)
+    }
+    else {
+        $null
+    }
     $frontMatterLicense = Get-NormalizedLicense -License $frontMatter.License
     $effectiveLicense = $declaredLicense
 
@@ -586,21 +601,17 @@ function Get-RemoteTagCommit {
         [string]$Tag
     )
 
-    $peeled = @(git ls-remote $Url "refs/tags/$Tag^{}" 2>$null)
-    $plain = @(git ls-remote $Url "refs/tags/$Tag" 2>$null)
+    $lines = @(git ls-remote $Url "refs/tags/$Tag" "refs/tags/$Tag^{}" 2>$null)
 
     if ($LASTEXITCODE -ne 0) {
         throw "Unable to query tags from $Url."
     }
 
-    $line = $null
-
-    if ($peeled.Count -gt 0 -and -not [string]::IsNullOrWhiteSpace($peeled[0])) {
-        $line = $peeled[0]
-    }
-    elseif ($plain.Count -gt 0 -and -not [string]::IsNullOrWhiteSpace($plain[0])) {
-        $line = $plain[0]
-    }
+    $peeledSuffix = "refs/tags/$Tag^{}"
+    $plainSuffix = "refs/tags/$Tag"
+    $peeledLine = $lines | Where-Object { -not [string]::IsNullOrWhiteSpace($_) -and $_.TrimEnd().EndsWith($peeledSuffix) } | Select-Object -First 1
+    $plainLine = $lines | Where-Object { -not [string]::IsNullOrWhiteSpace($_) -and $_.TrimEnd().EndsWith($plainSuffix) -and -not $_.TrimEnd().EndsWith($peeledSuffix) } | Select-Object -First 1
+    $line = if ($null -ne $peeledLine) { $peeledLine } else { $plainLine }
 
     if ([string]::IsNullOrWhiteSpace($line)) {
         throw "Tag '$Tag' was not found at $Url."
@@ -671,9 +682,17 @@ function Get-AllowlistedPathChanges {
 
     $changed = @()
     $compareUrl = "https://api.github.com/repos/$($Source.repo)/compare/${FromCommit}...${ToCommit}"
+    $headers = @{ 'User-Agent' = 'ai-tooling-sync-external-skills' }
+
+    if (-not [string]::IsNullOrWhiteSpace($env:GITHUB_TOKEN)) {
+        $headers['Authorization'] = "Bearer $($env:GITHUB_TOKEN)"
+    }
+    elseif (-not [string]::IsNullOrWhiteSpace($env:GH_TOKEN)) {
+        $headers['Authorization'] = "Bearer $($env:GH_TOKEN)"
+    }
 
     try {
-        $compare = Invoke-RestMethod -Uri $compareUrl -Headers @{ 'User-Agent' = 'ai-tooling-sync-external-skills' }
+        $compare = Invoke-RestMethod -Uri $compareUrl -Headers $headers
         $files = @($compare.files | ForEach-Object { $_.filename })
 
         foreach ($skill in $skills) {
@@ -1161,7 +1180,7 @@ function Invoke-SyncExternalSkills {
         Write-Utf8File -Path (Join-Path -Path $stageRoot -ChildPath 'THIRD_PARTY_NOTICES.md') -Content ((New-ThirdPartyNotices -Vendored $vendored) + "`n")
 
         if (Test-Path -LiteralPath $liveRoot) {
-            Copy-Item -LiteralPath $liveRoot -Destination $backupRoot -Recurse -Force
+            Copy-SkillFiles -SourceDirectory $liveRoot -DestinationDirectory $backupRoot
         }
 
         try {
@@ -1169,7 +1188,7 @@ function Invoke-SyncExternalSkills {
                 Remove-Item -LiteralPath $liveRoot -Recurse -Force
             }
 
-            Copy-Item -LiteralPath $stageRoot -Destination $liveRoot -Recurse -Force
+            Copy-SkillFiles -SourceDirectory $stageRoot -DestinationDirectory $liveRoot
             Write-ManifestFile -Path $ManifestPath -Manifest $Manifest
         }
         catch {
@@ -1178,7 +1197,7 @@ function Invoke-SyncExternalSkills {
             }
 
             if (Test-Path -LiteralPath $backupRoot) {
-                Copy-Item -LiteralPath $backupRoot -Destination $liveRoot -Recurse -Force
+                Copy-SkillFiles -SourceDirectory $backupRoot -DestinationDirectory $liveRoot
             }
 
             throw
