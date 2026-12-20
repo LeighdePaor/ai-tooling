@@ -810,7 +810,12 @@ indexed from [``../instructions.md``](../instructions.md).
 
 $pinLine $allowlistNote
 
-Attribution for any vendored skill lives in
+Credit: this catalog is created and maintained by
+[@sickn33](https://github.com/sickn33) at
+[``sickn33/agentic-awesome-skills``](https://github.com/sickn33/agentic-awesome-skills).
+Upstream tooling is MIT-licensed; original catalog prose is CC BY 4.0.
+Individual vendored skills keep their own authors, source repositories, and
+licenses. Full attribution lives in
 [``THIRD_PARTY_NOTICES.md``](THIRD_PARTY_NOTICES.md).
 
 ## Available
@@ -867,13 +872,14 @@ function New-ThirdPartyNotices {
         @"
 _No third-party skills are currently vendored._
 
-When a skill is synced, this file lists its upstream repository, commit SHA,
-license, author, and any retained ``LICENSE`` / ``NOTICE`` files.
+When a skill is synced, this file lists its ``author``, ``source_repo``, ``license``,
+upstream repository, commit SHA, and any retained ``LICENSE`` / ``NOTICE`` files.
 "@
     }
     else {
         $blocks = foreach ($entry in $Vendored) {
             $author = if ([string]::IsNullOrWhiteSpace($entry.Author)) { 'unknown' } else { $entry.Author }
+            $sourceRepo = if ([string]::IsNullOrWhiteSpace($entry.SourceRepo)) { $entry.Repo } else { $entry.SourceRepo }
             $licenseNote = switch ($entry.License) {
                 'Apache-2.0' { 'Retain the upstream LICENSE and NOTICE files. Note any local modifications in this notices file.' }
                 'CC-BY-4.0' { 'Original prose is used under CC BY 4.0. See https://creativecommons.org/licenses/by/4.0/.' }
@@ -883,11 +889,11 @@ license, author, and any retained ``LICENSE`` / ``NOTICE`` files.
             @"
 ### $($entry.Alias)/$($entry.LocalName)
 
+- author: $author
+- source_repo: $sourceRepo
+- license: $($entry.License)
 - Upstream skill: ``$($entry.Repo)`` / ``$($entry.SkillsPath)/$($entry.Id)``
 - Pin: ``$($entry.Ref)`` @ ``$($entry.Commit)``
-- License: $($entry.License)
-- Author: $author
-- Source repository: $($entry.SourceRepo)
 - $licenseNote
 "@
         }
@@ -903,6 +909,15 @@ It records attribution for skills vendored under ``ai-tooling/skills-external/``
 
 ``ai-tooling/`` itself is MIT-licensed. Skills in this directory keep their own
 upstream licenses. CC-BY-SA and unspecified licenses are blocked by default.
+
+## Upstream catalog
+
+- Creator / maintainer: [@sickn33](https://github.com/sickn33)
+- Catalog: [``sickn33/agentic-awesome-skills``](https://github.com/sickn33/agentic-awesome-skills)
+- Upstream licenses: MIT (original code and tooling) and CC BY 4.0 (original written content)
+- CC BY 4.0: https://creativecommons.org/licenses/by/4.0/
+
+This credit is retained even when the curated allowlist is empty.
 
 ## Currently vendored skills
 

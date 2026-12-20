@@ -6,9 +6,18 @@ It records attribution for skills vendored under `ai-tooling/skills-external/`.
 `ai-tooling/` itself is MIT-licensed. Skills in this directory keep their own
 upstream licenses. CC-BY-SA and unspecified licenses are blocked by default.
 
+## Upstream catalog
+
+- Creator / maintainer: [@sickn33](https://github.com/sickn33)
+- Catalog: [`sickn33/agentic-awesome-skills`](https://github.com/sickn33/agentic-awesome-skills)
+- Upstream licenses: MIT (original code and tooling) and CC BY 4.0 (original written content)
+- CC BY 4.0: https://creativecommons.org/licenses/by/4.0/
+
+This credit is retained even when the curated allowlist is empty.
+
 ## Currently vendored skills
 
 _No third-party skills are currently vendored._
 
-When a skill is synced, this file lists its upstream repository, commit SHA,
-license, author, and any retained `LICENSE` / `NOTICE` files.
+When a skill is synced, this file lists its `author`, `source_repo`, `license`,
+upstream repository, commit SHA, and any retained `LICENSE` / `NOTICE` files.

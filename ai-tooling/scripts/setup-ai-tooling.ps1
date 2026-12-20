@@ -1049,6 +1049,11 @@ first-party skills in [`../skills/`](../skills/README.md).
 
 _No curated external skills yet._
 
+Credit: curated skills from
+[`sickn33/agentic-awesome-skills`](https://github.com/sickn33/agentic-awesome-skills)
+are created and maintained by [@sickn33](https://github.com/sickn33). Upstream
+tooling is MIT-licensed; original catalog prose is CC BY 4.0.
+
 See [`../external-skills.json`](../external-skills.json) and
 `ai-tooling/scripts/sync-external-skills.ps1`.
 '@
@@ -1057,6 +1062,12 @@ New-FileIfMissing `
     -Parts @('ai-tooling', 'skills-external', 'THIRD_PARTY_NOTICES.md') `
     -Content @'
 # Third-party notices
+
+## Upstream catalog
+
+- Creator / maintainer: [@sickn33](https://github.com/sickn33)
+- Catalog: [`sickn33/agentic-awesome-skills`](https://github.com/sickn33/agentic-awesome-skills)
+- Upstream licenses: MIT (original code and tooling) and CC BY 4.0 (original written content)
 
 _No third-party skills are currently vendored._
 '@
