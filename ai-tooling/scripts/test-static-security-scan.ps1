@@ -90,6 +90,33 @@ $localPerm = Join-Path -Path $localPerm -ChildPath 'settings.local.json'
 $localPermResult = Get-AiToolingPermissionLintFindings -FilePath $localPerm -Label 'permissions/settings.local.json'
 Assert-True -Condition (@($localPermResult.Warnings).Count -gt 0) -Message 'committed settings.local.json produces a warning'
 
+$bomRoot = Join-Path -Path ([System.IO.Path]::GetTempPath()) -ChildPath ('ai-tooling-scan-bom-' + [guid]::NewGuid())
+try {
+    $null = New-Item -ItemType Directory -Path $bomRoot -Force
+    $utf8Bom = [System.Text.UTF8Encoding]::new($true)
+    $utf8NoBom = [System.Text.UTF8Encoding]::new($false)
+
+    $bomFile = Join-Path -Path $bomRoot -ChildPath 'bom.md'
+    [System.IO.File]::WriteAllText($bomFile, "Clean instruction text.`n", $utf8Bom)
+    $bomFindings = @(Get-AiToolingStaticScanFindingsFromFile -FilePath $bomFile -Label 'bom.md')
+    Assert-True -Condition (@($bomFindings | Where-Object { $_ -like '*hidden-unicode*' }).Count -eq 0) -Message 'UTF-8 BOM prefix does not produce a hidden-unicode finding'
+
+    $bomPerm = Join-Path -Path $bomRoot -ChildPath 'bom-permissions.json'
+    [System.IO.File]::WriteAllText($bomPerm, "{ `"permissions`": { `"allow`": [ `"Read(src/**)`" ] } }`n", $utf8Bom)
+    $bomPermResult = Get-AiToolingPermissionLintFindings -FilePath $bomPerm -Label 'bom-permissions.json'
+    Assert-True -Condition (@($bomPermResult.Findings).Count -eq 0) -Message 'UTF-8 BOM prefix does not break permission lint'
+
+    $midFile = Join-Path -Path $bomRoot -ChildPath 'mid-feff.md'
+    [System.IO.File]::WriteAllText($midFile, "Clean`u{FEFF}instruction text.`n", $utf8NoBom)
+    $midFindings = @(Get-AiToolingStaticScanFindingsFromFile -FilePath $midFile -Label 'mid-feff.md')
+    Assert-True -Condition (@($midFindings | Where-Object { $_ -like '*hidden-unicode*' }).Count -gt 0) -Message 'mid-file U+FEFF still reports hidden-unicode'
+}
+finally {
+    if (Test-Path -LiteralPath $bomRoot) {
+        Remove-Item -LiteralPath $bomRoot -Recurse -Force -ErrorAction SilentlyContinue
+    }
+}
+
 if ($failures -gt 0) {
     Write-Host "Static security scan tests FAILED with $failures failure(s)."
     exit 1

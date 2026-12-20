@@ -1667,11 +1667,11 @@ foreach ($relative in $reviewWorkflows) {
 
     $content = Get-Content -LiteralPath $path -Raw
 
-    if ($content -match "vars\.AI_REVIEW_ENABLED\s*!=\s*'false'") {
+    if ($content -match 'vars\.AI_REVIEW_ENABLED\s*!=\s*([''"])false\1') {
         Pass "$relative checks the AI_REVIEW_ENABLED kill switch"
     }
     else {
-        Fail "$relative does not check vars.AI_REVIEW_ENABLED != 'false'"
+        Fail "$relative does not check vars.AI_REVIEW_ENABLED != 'false' or `"false`""
     }
 }
 

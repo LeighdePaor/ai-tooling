@@ -211,6 +211,47 @@ try {
     $unnamedToolUpdate = Invoke-McpCheck -RepoRoot $tempRoot -Mode Update
     $missingToolName = Invoke-McpCheck -RepoRoot $tempRoot -Mode Verify
     Assert-True -Condition ($unnamedToolUpdate.ExitCode -eq 0 -and $missingToolName.ExitCode -ne 0 -and $missingToolName.Output -match 'tool with no name' -and (Test-NoStrictModeCrash -Output $missingToolName.Output)) -Message '-Verify fails cleanly when a tool entry has no name'
+
+    $hashtableProbe = & pwsh -NoLogo -NoProfile -NonInteractive -Command @"
+Set-StrictMode -Version Latest
+. '$scriptPath'
+`$block = @{ docs = @{ command = 'npx' }; extra = @{ command = 'uvx' } }
+`$names = @(Get-AiToolingAdapterServerNamesFromBlock -Block `$block)
+Write-Output (`$names -join ',')
+"@
+    $hashtableJoined = (@($hashtableProbe | ForEach-Object { "$_" }) -join ',').Trim()
+    $hashtableNames = @($hashtableJoined -split ',' | Where-Object { -not [string]::IsNullOrWhiteSpace($_) })
+    Assert-True -Condition (
+        ($hashtableNames -contains 'docs') -and
+        ($hashtableNames -contains 'extra') -and
+        ($hashtableNames -notcontains 'Keys') -and
+        ($hashtableNames -notcontains 'Values') -and
+        ($hashtableNames -notcontains 'Count') -and
+        ($hashtableNames.Count -eq 2)
+    ) -Message "hashtable IDictionary block yields dictionary keys, not type properties ($hashtableJoined)"
+
+    $objectProbe = & pwsh -NoLogo -NoProfile -NonInteractive -Command @"
+Set-StrictMode -Version Latest
+. '$scriptPath'
+`$block = [pscustomobject]@{ docs = @{ command = 'npx' } }
+`$names = @(Get-AiToolingAdapterServerNamesFromBlock -Block `$block)
+Write-Output (`$names -join ',')
+"@
+    $objectJoined = (@($objectProbe | ForEach-Object { "$_" }) -join ',').Trim()
+    Assert-True -Condition ($objectJoined -eq 'docs') -Message 'PSCustomObject adapter block still yields property names'
+
+    [System.IO.File]::WriteAllText($manifestPath, $pinned, $utf8)
+    $restoreAfterEdges = Invoke-McpCheck -RepoRoot $tempRoot -Mode Update
+    Assert-True -Condition ($restoreAfterEdges.ExitCode -eq 0) -Message '-Update restores a valid pin before adapter hashtable coverage'
+
+    $adapterPath = Join-Path -Path $tempRoot -ChildPath '.mcp.json'
+    [System.IO.File]::WriteAllText($adapterPath, "{ `"mcpServers`": { `"docs`": { `"command`": `"npx`" } } }`n", $utf8)
+    $declaredAdapter = Invoke-McpCheck -RepoRoot $tempRoot -Mode Verify
+    Assert-True -Condition ($declaredAdapter.ExitCode -eq 0 -and $declaredAdapter.Output -match "adapter MCP server 'docs' is declared") -Message '-Verify accepts an adapter mcpServers entry that is declared in the manifest'
+
+    [System.IO.File]::WriteAllText($adapterPath, "{ `"mcpServers`": { `"shadow`": { `"command`": `"npx`" } } }`n", $utf8)
+    $undeclaredAdapter = Invoke-McpCheck -RepoRoot $tempRoot -Mode Verify
+    Assert-True -Condition ($undeclaredAdapter.ExitCode -ne 0 -and $undeclaredAdapter.Output -match "undeclared server 'shadow'") -Message '-Verify fails when an adapter mcpServers entry is not in the manifest'
 }
 finally {
     if (Test-Path -LiteralPath $tempRoot) {
