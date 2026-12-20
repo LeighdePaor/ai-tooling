@@ -113,8 +113,15 @@ pwsh ./ai-tooling/scripts/check-ai-tooling-update.ps1   # read-only; prints the 
 pwsh ./ai-tooling/scripts/update-ai-tooling.ps1 -Version v1.3.0
 ```
 
+On session open, agents run the check and ask whether to pull the latest release. They never run
+the updater without an explicit yes. The check compares `version.json` to the latest GitHub
+Release, falls back to tags or the default branch when no Release exists, caches the result for
+24 hours, and exits cleanly when offline. Opt out with `AI_TOOLING_SKIP_UPDATE_CHECK=1` or `-Skip`.
+Bypass the cache with `-Force`.
+
 An update is an ordinary reviewable Git diff. Nothing is committed for you — review it like any
-other dependency bump. Both scripts need the `gh` CLI, authenticated.
+other dependency bump. The updater needs the `gh` CLI, authenticated. The update check uses the
+GitHub HTTPS API from `pwsh` and does not require `gh`.
 
 To change something shared rather than local, submit a change to the tooling source repository and
 update your pin — that is the whole point of pinning rather than copying.
