@@ -15,6 +15,7 @@ Relatively stable technical knowledge: architecture, conventions, schemas, APIs,
 | --- | --- |
 | [`nsg-rules.md`](reference/nsg-rules.md) | How Azure NSG rule priorities are scoped (per subnet, per direction), why cross-subnet traffic needs a matching outbound *and* inbound rule, and when to use a service tag rather than a CIDR. |
 | [`subnet-masks.md`](reference/subnet-masks.md) | How to size Azure subnet masks to avoid address exhaustion — including why a fully secured App Service needs two subnets. |
+| [`asset-access-matrix.md`](reference/asset-access-matrix.md) | Generated capability flags for skills, agents, and MCP servers, and whether any unit combines private data, untrusted input, and an outbound path without required human approval. |
 
 ## `review/`
 

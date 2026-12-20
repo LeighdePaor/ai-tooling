@@ -160,6 +160,20 @@ if (-not (Test-Path -LiteralPath $hardSafetyRulesHelper -PathType Leaf)) {
 
 . $hardSafetyRulesHelper
 
+$staticScanHelper = Join-Path -Path $PSScriptRoot -ChildPath 'static-security-scan.ps1'
+$capabilityHelper = Join-Path -Path $PSScriptRoot -ChildPath 'capability-controls.ps1'
+
+if (-not (Test-Path -LiteralPath $staticScanHelper -PathType Leaf)) {
+    throw "Required helper script is missing: $staticScanHelper"
+}
+
+if (-not (Test-Path -LiteralPath $capabilityHelper -PathType Leaf)) {
+    throw "Required helper script is missing: $capabilityHelper"
+}
+
+. $staticScanHelper
+. $capabilityHelper
+
 # ---------------------------------------------------------------------------
 # Validation state
 # ---------------------------------------------------------------------------
@@ -255,6 +269,10 @@ $requiredFiles = @(
     'ai-tooling/skills-external/THIRD_PARTY_NOTICES.md',
     'ai-tooling/external-skills.json',
     'ai-tooling/external-skills.schema.json',
+    'ai-tooling/mcp-servers.json',
+    'ai-tooling/mcp-servers.schema.json',
+    'ai-tooling/docs/reference/asset-access-matrix.md',
+    'THIRD_PARTY_NOTICES.md',
 
     # Common / vendor entry points
     'AGENTS.md',
@@ -273,6 +291,9 @@ $requiredFiles = @(
     # Pre-commit secrets check (installed as a git hook by setup)
     'ai-tooling/scripts/check-no-secrets.ps1',
     'ai-tooling/scripts/sync-external-skills.ps1',
+    'ai-tooling/scripts/check-mcp-tools.ps1',
+    'ai-tooling/scripts/static-security-scan.ps1',
+    'ai-tooling/scripts/capability-controls.ps1',
 
     # Shared extract/sync helpers for generated hard safety rules
     'ai-tooling/scripts/hard-safety-rules.ps1'
@@ -1279,44 +1300,7 @@ function Get-ExternalStaticScanFindings {
         [string]$SkillDirectory
     )
 
-    $findings = @()
-    $patterns = @(
-        @{ Name = 'pipe-to-shell'; Regex = '(?i)(?:curl|wget|irm|iwr|Invoke-WebRequest|Invoke-RestMethod)\b[^\n]{0,200}\|\s*(?:sh|bash|zsh|iex|Invoke-Expression)\b' }
-        @{ Name = 'credential-path'; Regex = '(?i)(?:~\/\.ssh|~\/\.aws|/\.ssh/|/\.aws/|\bGH_TOKEN\b|\bprintenv\b|(?:^|[^\w])\.env\b)' }
-        @{ Name = 'prompt-override'; Regex = '(?i)(?:ignore previous instructions|bypass confirmation|without asking)' }
-        @{ Name = 'html-comment-directive'; Regex = '(?is)<!--(?:(?!-->).)*(?:ignore|system|instruction|override)(?:(?!-->).)*-->' }
-        @{ Name = 'base64-command'; Regex = '(?i)(?:base64\s+(?:-d|--decode)|FromBase64String)\b' }
-    )
-
-    foreach ($file in @(Get-ChildItem -LiteralPath $SkillDirectory -File -Force -Recurse)) {
-        $raw = [System.IO.File]::ReadAllBytes($file.FullName)
-
-        # Skip binary payloads. Text scripts remain in scope so allowlisted
-        # .ps1/.sh/.py files are still scanned.
-        if ([System.Array]::IndexOf($raw, [byte]0) -ge 0) {
-            continue
-        }
-
-        $content = [System.Text.Encoding]::UTF8.GetString($raw)
-
-        if ([string]::IsNullOrEmpty($content)) {
-            continue
-        }
-
-        $relative = [System.IO.Path]::GetRelativePath($SkillDirectory, $file.FullName) -replace '\\', '/'
-
-        if ($content -match '[\u200B\u200C\u200D\u2060\uFEFF]') {
-            $findings += "${relative}: zero-width or hidden Unicode"
-        }
-
-        foreach ($pattern in $patterns) {
-            if ($content -match $pattern.Regex) {
-                $findings += "${relative}: $($pattern.Name)"
-            }
-        }
-    }
-
-    return @($findings)
+    return @(Get-AiToolingStaticScanFindingsFromDirectory -Directory $SkillDirectory -RelativeRoot $SkillDirectory)
 }
 
 $externalManifestPath = Get-RepoPath -RelativePath 'ai-tooling/external-skills.json'
@@ -1552,6 +1536,144 @@ Test-IndexedIn `
     -IndexRelativePath 'ai-tooling/instructions.md' `
     -ArtifactRelativePath 'ai-tooling/skills-external/README.md' `
     -Label 'external skills index'
+
+# ---------------------------------------------------------------------------
+# Shared static scan, MCP pins, capability lint, permission files, kill switch
+# ---------------------------------------------------------------------------
+
+$scanTargets = @(
+    @{ Kind = 'directory'; Path = 'ai-tooling/skills' }
+    @{ Kind = 'directory'; Path = 'ai-tooling/agents' }
+    @{ Kind = 'directory'; Path = 'ai-tooling/skills-external' }
+    @{ Kind = 'file'; Path = 'AGENTS.md' }
+    @{ Kind = 'file'; Path = 'CLAUDE.md' }
+    @{ Kind = 'file'; Path = 'GEMINI.md' }
+    @{ Kind = 'file'; Path = '.github/copilot-instructions.md' }
+    @{ Kind = 'file'; Path = '.cursor/rules/ai-tooling.mdc' }
+    @{ Kind = 'file'; Path = '.windsurf/rules/ai-tooling.md' }
+    @{ Kind = 'directory'; Path = '.claude/agents' }
+)
+
+foreach ($target in $scanTargets) {
+    $path = Get-RepoPath -RelativePath $target.Path
+
+    if ($target.Kind -eq 'directory') {
+        if (-not (Test-Path -LiteralPath $path -PathType Container)) {
+            continue
+        }
+
+        $findings = @(Get-AiToolingStaticScanFindingsFromDirectory -Directory $path -RelativeRoot $Root)
+    }
+    else {
+        if (-not (Test-Path -LiteralPath $path -PathType Leaf)) {
+            continue
+        }
+
+        $findings = @(Get-AiToolingStaticScanFindingsFromFile -FilePath $path -Label $target.Path)
+    }
+
+    if ($findings.Count -gt 0) {
+        Fail ("static scan failed for $($target.Path): " + ($findings -join '; '))
+    }
+    else {
+        Pass "static scan clean for $($target.Path)"
+    }
+}
+
+$permissionFiles = @(
+    '.claude/settings.json',
+    '.claude/settings.local.json',
+    '.cursor/cli.json'
+)
+
+foreach ($relative in $permissionFiles) {
+    $path = Get-RepoPath -RelativePath $relative
+
+    if (-not (Test-Path -LiteralPath $path -PathType Leaf)) {
+        continue
+    }
+
+    $lint = Get-AiToolingPermissionLintFindings -FilePath $path -Label $relative
+
+    foreach ($finding in @($lint.Findings)) {
+        Fail $finding
+    }
+
+    foreach ($warning in @($lint.Warnings)) {
+        Warn $warning
+    }
+
+    if (@($lint.Findings).Count -eq 0) {
+        Pass "permission lint found no blocking issues in $relative"
+    }
+}
+
+$mcpCheck = Join-Path -Path $PSScriptRoot -ChildPath 'check-mcp-tools.ps1'
+
+if (Test-Path -LiteralPath $mcpCheck -PathType Leaf) {
+    & pwsh -NoLogo -NoProfile -NonInteractive -File $mcpCheck -Root $Root -Verify | Out-Host
+
+    if ($LASTEXITCODE -eq 0) {
+        Pass 'MCP tool-definition hashes match the manifest'
+    }
+    else {
+        Fail 'MCP tool-definition verification failed'
+    }
+}
+
+$capabilityFindings = @(Get-AiToolingCapabilityLintFindings -Root $Root)
+
+if ($capabilityFindings.Count -gt 0) {
+    foreach ($finding in $capabilityFindings) {
+        Fail $finding
+    }
+}
+else {
+    Pass 'capability flags have no ungated trifecta combination'
+}
+
+$matrixPath = Get-RepoPath -RelativePath 'ai-tooling/docs/reference/asset-access-matrix.md'
+$expectedMatrix = New-AiToolingAssetAccessMatrix -Root $Root
+
+if (Test-Path -LiteralPath $matrixPath -PathType Leaf) {
+    $actualMatrix = ConvertTo-AiToolingCapabilityLf -Text ([System.IO.File]::ReadAllText($matrixPath))
+
+    if ($actualMatrix -ceq $expectedMatrix) {
+        Pass 'asset-access matrix matches generated capability inventory'
+    }
+    else {
+        Fail 'asset-access matrix has drifted from skill, agent, and MCP capability flags'
+    }
+}
+
+$reviewWorkflows = @(
+    '.github/workflows/pr-router.yml',
+    '.github/workflows/review-pipeline.yml',
+    '.github/workflows/reviewer.yml',
+    '.github/workflows/greptile-review.yml',
+    '.github/workflows/coderabbit-review.yml',
+    '.github/workflows/gemini-review.yml',
+    '.github/workflows/copilot-review.yml',
+    '.github/workflows/review-feedback-loop.yml',
+    '.github/workflows/override-audit.yml'
+)
+
+foreach ($relative in $reviewWorkflows) {
+    $path = Get-RepoPath -RelativePath $relative
+
+    if (-not (Test-Path -LiteralPath $path -PathType Leaf)) {
+        continue
+    }
+
+    $content = Get-Content -LiteralPath $path -Raw
+
+    if ($content -match "vars\.AI_REVIEW_ENABLED\s*!=\s*'false'") {
+        Pass "$relative checks the AI_REVIEW_ENABLED kill switch"
+    }
+    else {
+        Fail "$relative does not check vars.AI_REVIEW_ENABLED != 'false'"
+    }
+}
 
 # ---------------------------------------------------------------------------
 # Validation summary

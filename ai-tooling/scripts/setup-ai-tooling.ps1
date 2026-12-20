@@ -1045,6 +1045,16 @@ generated from `ai-tooling/instructions.md`; do not edit them here.
 # ---------------------------------------------------------------------------
 
 New-FileIfMissing `
+    -Parts @('ai-tooling', 'mcp-servers.json') `
+    -Content @'
+{
+  "$schema": "./mcp-servers.schema.json",
+  "schemaVersion": 1,
+  "servers": []
+}
+'@
+
+New-FileIfMissing `
     -Parts @('ai-tooling', 'external-skills.json') `
     -Content @'
 {
@@ -1227,6 +1237,19 @@ Write-Host "Syncing generated hard safety rules..."
 Write-Host ""
 
 Sync-AiToolingHardSafetyRules -Root $Root
+
+$mcpCheck = Join-Path -Path $PSScriptRoot -ChildPath 'check-mcp-tools.ps1'
+
+if (Test-Path -LiteralPath $mcpCheck -PathType Leaf) {
+    Write-Host ""
+    Write-Host "Verifying MCP tool-definition hashes..."
+    Write-Host ""
+    & pwsh -NoLogo -NoProfile -NonInteractive -File $mcpCheck -Root $Root -Verify
+
+    if ($LASTEXITCODE -ne 0) {
+        throw 'MCP tool-definition verification failed during setup.'
+    }
+}
 
 # ---------------------------------------------------------------------------
 # Complete
