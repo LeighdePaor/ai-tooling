@@ -189,13 +189,7 @@ function Read-Utf8FileText {
         [string]$Path
     )
 
-    $bytes = [System.IO.File]::ReadAllBytes($Path)
-
-    if ($bytes.Length -ge 3 -and $bytes[0] -eq 0xEF -and $bytes[1] -eq 0xBB -and $bytes[2] -eq 0xBF) {
-        $bytes = $bytes[3..($bytes.Length - 1)]
-    }
-
-    return [System.Text.Encoding]::UTF8.GetString($bytes)
+    return [System.IO.File]::ReadAllText($Path, [System.Text.Encoding]::UTF8)
 }
 
 function Write-Utf8FileText {
@@ -656,21 +650,6 @@ function Resolve-LatestUpstream {
             }
         }
     }
-    elseif ($releaseResponse.StatusCode -ne 404 -and $releaseResponse.StatusCode -ne 0) {
-        if ($releaseResponse.StatusCode -eq 403 -or $releaseResponse.StatusCode -eq 429) {
-            return [pscustomobject]@{
-                Ok         = $false
-                Kind       = $null
-                Ref        = $null
-                Commit     = $null
-                NotesUrl   = $null
-                Notes      = $null
-                Target     = $null
-                StatusCode = $releaseResponse.StatusCode
-                Error      = "GitHub API returned HTTP $($releaseResponse.StatusCode)"
-            }
-        }
-    }
     elseif ($releaseResponse.StatusCode -eq 0) {
         return [pscustomobject]@{
             Ok         = $false
@@ -682,6 +661,19 @@ function Resolve-LatestUpstream {
             Target     = $null
             StatusCode = 0
             Error      = $releaseResponse.Error
+        }
+    }
+    elseif ($releaseResponse.StatusCode -ne 404) {
+        return [pscustomobject]@{
+            Ok         = $false
+            Kind       = $null
+            Ref        = $null
+            Commit     = $null
+            NotesUrl   = $null
+            Notes      = $null
+            Target     = $null
+            StatusCode = $releaseResponse.StatusCode
+            Error      = "GitHub API returned HTTP $($releaseResponse.StatusCode)"
         }
     }
 
@@ -719,7 +711,7 @@ function Resolve-LatestUpstream {
             Error      = $tagsResponse.Error
         }
     }
-    elseif ($tagsResponse.StatusCode -eq 403 -or $tagsResponse.StatusCode -eq 429) {
+    elseif ($tagsResponse.StatusCode -ne 404) {
         return [pscustomobject]@{
             Ok         = $false
             Kind       = $null

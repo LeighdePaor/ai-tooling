@@ -100,37 +100,47 @@ function New-FakeRepository {
     }
 }
 
+function New-MockState {
+    $requestedPaths = [System.Collections.ArrayList]::Synchronized(
+        [System.Collections.ArrayList]::new()
+    )
+
+    return [hashtable]::Synchronized(@{
+            ready           = $false
+            stop            = $false
+            delay_ms        = 0
+            request_count   = 0
+            routes          = @{}
+            requested_paths = $requestedPaths
+        })
+}
+
 function Start-MockGitHubApi {
     param(
         [Parameter(Mandatory)]
-        [int]$Port,
-
-        [Parameter(Mandatory)]
-        [string]$StatePath
+        [int]$Port
     )
 
+    $state = New-MockState
     $runspace = [runspacefactory]::CreateRunspace()
     $runspace.Open()
     $powershell = [powershell]::Create()
     $powershell.Runspace = $runspace
 
     [void]$powershell.AddScript({
-            param($Port, $StatePath)
+            param($Port, $State)
 
             $listener = [System.Net.HttpListener]::new()
             $listener.Prefixes.Add("http://127.0.0.1:$Port/")
             $listener.Start()
 
-            $state = Get-Content -LiteralPath $StatePath -Raw | ConvertFrom-Json
-            $state | Add-Member -NotePropertyName ready -NotePropertyValue $true -Force
-            ($state | ConvertTo-Json -Depth 8) | Set-Content -LiteralPath $StatePath -Encoding utf8NoBOM
+            $State.ready = $true
 
             while ($listener.IsListening) {
                 $pending = $listener.BeginGetContext($null, $null)
 
                 while (-not $pending.IsCompleted) {
-                    $current = Get-Content -LiteralPath $StatePath -Raw | ConvertFrom-Json
-                    if ($current.stop) {
+                    if ($State.stop) {
                         $listener.Stop()
                         return
                     }
@@ -141,30 +151,23 @@ function Start-MockGitHubApi {
                 $request = $context.Request
                 $response = $context.Response
                 $path = $request.Url.AbsolutePath
-                $state = Get-Content -LiteralPath $StatePath -Raw | ConvertFrom-Json
 
-                $count = 0
-                if ($null -ne $state.request_count) {
-                    $count = [int]$state.request_count
-                }
-                $state.request_count = $count + 1
-                ($state | ConvertTo-Json -Depth 8) | Set-Content -LiteralPath $StatePath -Encoding utf8NoBOM
+                $State.request_count = [int]$State.request_count + 1
+                [void]$State.requested_paths.Add($path)
 
-                if ($state.delay_ms -gt 0) {
-                    Start-Sleep -Milliseconds ([int]$state.delay_ms)
+                $delayMs = [int]$State.delay_ms
+                if ($delayMs -gt 0) {
+                    Start-Sleep -Milliseconds $delayMs
                 }
 
                 $status = 404
                 $body = '{"message":"Not Found"}'
-                $routes = $state.routes
+                $routes = $State.routes
 
-                if ($null -ne $routes) {
-                    $property = $routes.PSObject.Properties[$path]
-                    if ($null -ne $property) {
-                        $route = $property.Value
-                        $status = [int]$route.status
-                        $body = [string]$route.body
-                    }
+                if ($null -ne $routes -and $routes.ContainsKey($path)) {
+                    $route = $routes[$path]
+                    $status = [int]$route.status
+                    $body = [string]$route.body
                 }
 
                 $bytes = [System.Text.Encoding]::UTF8.GetBytes($body)
@@ -174,17 +177,14 @@ function Start-MockGitHubApi {
                 $response.OutputStream.Write($bytes, 0, $bytes.Length)
                 $response.OutputStream.Close()
             }
-        }).AddArgument($Port).AddArgument($StatePath)
+        }).AddArgument($Port).AddArgument($state)
 
     $handle = $powershell.BeginInvoke()
 
     $deadline = [datetime]::UtcNow.AddSeconds(5)
     while ([datetime]::UtcNow -lt $deadline) {
-        if (Test-Path -LiteralPath $StatePath) {
-            $state = Get-Content -LiteralPath $StatePath -Raw | ConvertFrom-Json
-            if ($state.ready) {
-                break
-            }
+        if ($state.ready) {
+            break
         }
         Start-Sleep -Milliseconds 20
     }
@@ -193,7 +193,7 @@ function Start-MockGitHubApi {
         PowerShell = $powershell
         Runspace   = $runspace
         Handle     = $handle
-        StatePath  = $StatePath
+        State      = $state
         Port       = $Port
     }
 }
@@ -205,9 +205,7 @@ function Stop-MockGitHubApi {
     )
 
     try {
-        $state = Get-Content -LiteralPath $Mock.StatePath -Raw | ConvertFrom-Json
-        $state | Add-Member -NotePropertyName stop -NotePropertyValue $true -Force
-        ($state | ConvertTo-Json -Depth 8) | Set-Content -LiteralPath $Mock.StatePath -Encoding utf8NoBOM
+        $Mock.State.stop = $true
     }
     catch {
         # Best-effort shutdown.
@@ -243,20 +241,17 @@ function Set-MockRoutes {
         [int]$DelayMs = 0
     )
 
-    $routeObject = [ordered]@{}
+    $routeTable = @{}
     foreach ($key in $Routes.Keys) {
-        $routeObject[$key] = $Routes[$key]
+        $routeTable[$key] = $Routes[$key]
     }
 
-    $payload = [ordered]@{
-        ready         = $true
-        stop          = $false
-        delay_ms      = $DelayMs
-        request_count = 0
-        routes        = $routeObject
-    }
-
-    ($payload | ConvertTo-Json -Depth 8) | Set-Content -LiteralPath $Mock.StatePath -Encoding utf8NoBOM
+    $Mock.State.requested_paths.Clear()
+    $Mock.State.routes = $routeTable
+    $Mock.State.delay_ms = $DelayMs
+    $Mock.State.request_count = 0
+    $Mock.State.stop = $false
+    $Mock.State.ready = $true
 }
 
 function Get-MockRequestCount {
@@ -265,8 +260,16 @@ function Get-MockRequestCount {
         [object]$Mock
     )
 
-    $state = Get-Content -LiteralPath $Mock.StatePath -Raw | ConvertFrom-Json
-    return [int]$state.request_count
+    return [int]$Mock.State.request_count
+}
+
+function Get-MockRequestedPaths {
+    param(
+        [Parameter(Mandatory)]
+        [object]$Mock
+    )
+
+    return @($Mock.State.requested_paths)
 }
 
 function Invoke-UpdateCheck {
@@ -338,7 +341,6 @@ Assert-True -Condition ($null -eq (Get-JsonValue -Object $psobject -Name 'missin
 $workRoot = New-TempDirectory
 $cacheRoot = New-TempDirectory
 $port = Get-FreeTcpPort
-$statePath = Join-Path -Path $workRoot -ChildPath 'mock-state.json'
 $apiBase = "http://127.0.0.1:$port"
 $source = 'LeighdePaor/ai-tooling'
 
@@ -374,7 +376,7 @@ $commitBody = (@{
         html_url = "https://github.com/$source/commit/bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"
     } | ConvertTo-Json)
 
-$mock = Start-MockGitHubApi -Port $port -StatePath $statePath
+$mock = Start-MockGitHubApi -Port $port
 
 try {
     # -------------------------------------------------------------------
@@ -435,6 +437,27 @@ try {
     $bomResult = Invoke-UpdateCheck -Root $bomRoot -ApiBaseUrl $apiBase -CacheDirectory (Join-Path $cacheRoot 'bom') -ExtraArgs @('-Force')
     Assert-True -Condition ($bomResult.Combined -match 'UPDATE_CHECK: UPDATE_AVAILABLE') -Message 'UTF-8 BOM version.json is read correctly'
 
+    $bomOnlyReadPath = Join-Path $workRoot 'bom-only-read.json'
+    [System.IO.File]::WriteAllBytes($bomOnlyReadPath, [byte[]](0xEF, 0xBB, 0xBF))
+    $bomOnlyThrew = $false
+    $bomOnlyText = $null
+    try {
+        $bomOnlyText = Read-Utf8FileText -Path $bomOnlyReadPath
+    }
+    catch {
+        $bomOnlyThrew = $true
+    }
+    Assert-True -Condition (-not $bomOnlyThrew) -Message '3-byte BOM-only file does not throw IndexOutOfRangeException'
+    Assert-True -Condition ([string]::IsNullOrEmpty($bomOnlyText)) -Message '3-byte BOM-only file reads as empty text'
+
+    $bomOnlyRoot = Join-Path $workRoot 'bom-only'
+    New-FakeRepository -Root $bomOnlyRoot
+    [System.IO.File]::WriteAllBytes((Join-Path $bomOnlyRoot 'ai-tooling/version.json'), [byte[]](0xEF, 0xBB, 0xBF))
+    $bomOnlyResult = Invoke-UpdateCheck -Root $bomOnlyRoot -ApiBaseUrl $apiBase -CacheDirectory (Join-Path $cacheRoot 'bom-only') -ExtraArgs @('-Force')
+    Assert-True -Condition ($bomOnlyResult.ExitCode -eq 0) -Message '3-byte BOM-only version.json exits 0'
+    Assert-True -Condition ($bomOnlyResult.Combined -notmatch 'IndexOutOfRangeException') -Message '3-byte BOM-only version.json does not throw IndexOutOfRangeException'
+    Assert-True -Condition ($bomOnlyResult.Combined -match 'UPDATE_CHECK:') -Message '3-byte BOM-only version.json degrades cleanly'
+
     # -------------------------------------------------------------------
     # Fallback to tags when no GitHub Release exists
     # -------------------------------------------------------------------
@@ -489,6 +512,43 @@ try {
     $rateResult = Invoke-UpdateCheck -Root $updateRoot -ApiBaseUrl $apiBase -CacheDirectory (Join-Path $cacheRoot 'rate') -ExtraArgs @('-Force')
     Assert-True -Condition ($rateResult.ExitCode -eq 0) -Message 'rate-limited check exits 0'
     Assert-True -Condition ($rateResult.Combined -match 'UPDATE_CHECK: UNAVAILABLE') -Message 'rate-limited check reports UNAVAILABLE'
+
+    # -------------------------------------------------------------------
+    # Fail fast on non-404 HTTP errors
+    # -------------------------------------------------------------------
+    Set-MockRoutes -Mock $mock -Routes @{
+        "/repos/$source/releases/latest" = @{ status = 500; body = '{"message":"Internal Server Error"}' }
+        "/repos/$source/tags"            = @{ status = 200; body = $tagsBody }
+        "/repos/$source"                 = @{ status = 200; body = $repoBody }
+        "/repos/$source/commits/main"    = @{ status = 200; body = $commitBody }
+    }
+    $releaseErrorResult = Invoke-UpdateCheck -Root $updateRoot -ApiBaseUrl $apiBase -CacheDirectory (Join-Path $cacheRoot 'release-500') -ExtraArgs @('-Force')
+    $releaseErrorPaths = @(Get-MockRequestedPaths -Mock $mock)
+    Assert-True -Condition ($releaseErrorResult.ExitCode -eq 0) -Message 'releases HTTP 500 exits 0'
+    Assert-True -Condition ($releaseErrorResult.Combined -match 'UPDATE_CHECK: UNAVAILABLE') -Message 'releases HTTP 500 reports UNAVAILABLE'
+    Assert-True -Condition ($releaseErrorResult.Combined -match 'HTTP 500') -Message 'releases HTTP 500 reports the status code'
+    Assert-True -Condition ((Get-MockRequestCount -Mock $mock) -eq 1) -Message 'releases HTTP 500 does not fall through to later APIs'
+    Assert-True -Condition ($releaseErrorPaths -contains "/repos/$source/releases/latest") -Message 'releases HTTP 500 queries /releases/latest'
+    Assert-True -Condition ($releaseErrorPaths -notcontains "/repos/$source/tags") -Message 'releases HTTP 500 does not query /tags'
+    Assert-True -Condition ($releaseErrorPaths -notcontains "/repos/$source") -Message 'releases HTTP 500 does not query the repository API'
+    Assert-True -Condition (-not ($releaseErrorPaths | Where-Object { $_ -like "/repos/$source/commits/*" })) -Message 'releases HTTP 500 does not query the commits API'
+
+    Set-MockRoutes -Mock $mock -Routes @{
+        "/repos/$source/releases/latest" = @{ status = 404; body = '{"message":"Not Found"}' }
+        "/repos/$source/tags"            = @{ status = 500; body = '{"message":"Internal Server Error"}' }
+        "/repos/$source"                 = @{ status = 200; body = $repoBody }
+        "/repos/$source/commits/main"    = @{ status = 200; body = $commitBody }
+    }
+    $tagsErrorResult = Invoke-UpdateCheck -Root $updateRoot -ApiBaseUrl $apiBase -CacheDirectory (Join-Path $cacheRoot 'tags-500') -ExtraArgs @('-Force')
+    $tagsErrorPaths = @(Get-MockRequestedPaths -Mock $mock)
+    Assert-True -Condition ($tagsErrorResult.ExitCode -eq 0) -Message 'tags HTTP 500 exits 0'
+    Assert-True -Condition ($tagsErrorResult.Combined -match 'UPDATE_CHECK: UNAVAILABLE') -Message 'tags HTTP 500 reports UNAVAILABLE'
+    Assert-True -Condition ($tagsErrorResult.Combined -match 'HTTP 500') -Message 'tags HTTP 500 reports the status code'
+    Assert-True -Condition ((Get-MockRequestCount -Mock $mock) -eq 2) -Message 'tags HTTP 500 does not fall through to later APIs'
+    Assert-True -Condition ($tagsErrorPaths -contains "/repos/$source/releases/latest") -Message 'tags HTTP 500 queries /releases/latest first'
+    Assert-True -Condition ($tagsErrorPaths -contains "/repos/$source/tags") -Message 'tags HTTP 500 queries /tags after a releases 404'
+    Assert-True -Condition ($tagsErrorPaths -notcontains "/repos/$source") -Message 'tags HTTP 500 does not query the repository API'
+    Assert-True -Condition (-not ($tagsErrorPaths | Where-Object { $_ -like "/repos/$source/commits/*" })) -Message 'tags HTTP 500 does not query the commits API'
 
     # -------------------------------------------------------------------
     # Cache TTL hit, expiry, and -Force bypass
