@@ -144,6 +144,32 @@ function Get-RepoPath {
     return $path
 }
 
+function Test-AiToolingJsonProperty {
+    param(
+        [Parameter()]
+        [AllowNull()]
+        $Object,
+
+        [Parameter(Mandatory)]
+        [ValidateNotNullOrEmpty()]
+        [string]$Name
+    )
+
+    if ($null -eq $Object) {
+        return $false
+    }
+
+    $properties = $Object.PSObject.Properties
+
+    if ($null -eq $properties) {
+        return $false
+    }
+
+    # Indexer lookup stays safe under StrictMode when the object has no properties.
+    # PSObject.Properties.Name throws in that case.
+    return ($null -ne $properties[$Name])
+}
+
 function ConvertTo-AiToolingLf {
     param(
         [Parameter()]
@@ -221,9 +247,9 @@ function Get-AiToolingMcpToolsHash {
             continue
         }
 
-        $name = if ($tool.PSObject.Properties.Name -contains 'name') { [string]$tool.name } else { '' }
-        $description = if ($tool.PSObject.Properties.Name -contains 'description') { [string]$tool.description } else { '' }
-        $schema = if ($tool.PSObject.Properties.Name -contains 'inputSchema') { $tool.inputSchema } else { $null }
+        $name = if (Test-AiToolingJsonProperty -Object $tool -Name 'name') { [string]$tool.name } else { '' }
+        $description = if (Test-AiToolingJsonProperty -Object $tool -Name 'description') { [string]$tool.description } else { '' }
+        $schema = if (Test-AiToolingJsonProperty -Object $tool -Name 'inputSchema') { $tool.inputSchema } else { $null }
 
         $records += [pscustomobject]@{
             Name        = $name
@@ -255,9 +281,9 @@ function Test-AiToolingMcpServerPinned {
         $Server
     )
 
-    $name = [string]$Server.name
-    $version = if ($Server.PSObject.Properties.Name -contains 'version') { [string]$Server.version } else { '' }
-    $source = if ($Server.PSObject.Properties.Name -contains 'source') { [string]$Server.source } else { '' }
+    $name = if (Test-AiToolingJsonProperty -Object $Server -Name 'name') { [string]$Server.name } else { '' }
+    $version = if (Test-AiToolingJsonProperty -Object $Server -Name 'version') { [string]$Server.version } else { '' }
+    $source = if (Test-AiToolingJsonProperty -Object $Server -Name 'source') { [string]$Server.source } else { '' }
     $problems = @()
 
     if ([string]::IsNullOrWhiteSpace($version) -or $version -match '^(latest|\*|HEAD|main|master|dev|develop)$') {
@@ -272,8 +298,8 @@ function Test-AiToolingMcpServerPinned {
         $problems += "server '$name' source refers to latest"
     }
 
-    $hasDigest = ($Server.PSObject.Properties.Name -contains 'digest') -and -not [string]::IsNullOrWhiteSpace([string]$Server.digest)
-    $hasCommit = ($Server.PSObject.Properties.Name -contains 'commit') -and ([string]$Server.commit -match '^[0-9a-f]{40}$')
+    $hasDigest = (Test-AiToolingJsonProperty -Object $Server -Name 'digest') -and -not [string]::IsNullOrWhiteSpace([string]$Server.digest)
+    $hasCommit = (Test-AiToolingJsonProperty -Object $Server -Name 'commit') -and ([string]$Server.commit -match '^[0-9a-f]{40}$')
 
     if ($source -match '(?i)^https?://' -and -not $hasDigest -and -not $hasCommit) {
         $problems += "server '$name' remote source is missing a digest or 40-character commit"
@@ -306,8 +332,12 @@ function Get-AiToolingAdapterMcpServerNames {
             throw "Adapter MCP config $relative is not valid JSON: $($_.Exception.Message)"
         }
 
+        if ($null -eq $json) {
+            continue
+        }
+
         foreach ($propertyName in @('mcpServers', 'servers')) {
-            if ($json.PSObject.Properties.Name -notcontains $propertyName) {
+            if (-not (Test-AiToolingJsonProperty -Object $json -Name $propertyName)) {
                 continue
             }
 
@@ -347,8 +377,12 @@ function Read-AiToolingMcpManifest {
         throw "MCP manifest is empty or invalid JSON: $ManifestPath"
     }
 
-    if ($manifest.schemaVersion -ne 1) {
-        throw "Unsupported mcp-servers schemaVersion '$($manifest.schemaVersion)'."
+    if (-not (Test-AiToolingJsonProperty -Object $manifest -Name 'schemaVersion') -or $manifest.schemaVersion -ne 1) {
+        throw 'Unsupported or missing mcp-servers schemaVersion.'
+    }
+
+    if (-not (Test-AiToolingJsonProperty -Object $manifest -Name 'servers') -or $null -eq $manifest.servers) {
+        throw "MCP manifest is missing 'servers'."
     }
 
     return $manifest
@@ -376,10 +410,15 @@ $errors = 0
 
 if ($Update) {
     foreach ($server in @($manifest.servers)) {
-        $tools = if ($server.PSObject.Properties.Name -contains 'tools') { $server.tools } else { @() }
+        if ($null -eq $server) {
+            throw 'MCP server entry is missing a name'
+        }
+
+        $tools = if (Test-AiToolingJsonProperty -Object $server -Name 'tools') { $server.tools } else { @() }
         $hash = Get-AiToolingMcpToolsHash -Tools $tools
         $server | Add-Member -NotePropertyName toolsHash -NotePropertyValue $hash -Force
-        Write-Host "UPDATE  $($server.name) toolsHash $hash"
+        $serverName = if (Test-AiToolingJsonProperty -Object $server -Name 'name') { [string]$server.name } else { '' }
+        Write-Host "UPDATE  $serverName toolsHash $hash"
     }
 
     Write-AiToolingMcpManifest -ManifestPath $manifestPath -Manifest $manifest
@@ -390,7 +429,7 @@ if ($Update) {
 $declared = New-Object 'System.Collections.Generic.HashSet[string]' ([System.StringComparer]::OrdinalIgnoreCase)
 
 foreach ($server in @($manifest.servers)) {
-    if ([string]::IsNullOrWhiteSpace([string]$server.name)) {
+    if ($null -eq $server -or -not (Test-AiToolingJsonProperty -Object $server -Name 'name') -or [string]::IsNullOrWhiteSpace([string]$server.name)) {
         Write-Host 'FAIL  MCP server entry is missing a name'
         $errors++
         continue
@@ -403,8 +442,8 @@ foreach ($server in @($manifest.servers)) {
         $errors++
     }
 
-    $tools = if ($server.PSObject.Properties.Name -contains 'tools') { @($server.tools) } else { @() }
-    $expected = if ($server.PSObject.Properties.Name -contains 'toolsHash') { [string]$server.toolsHash } else { '' }
+    $tools = if (Test-AiToolingJsonProperty -Object $server -Name 'tools') { @($server.tools) } else { @() }
+    $expected = if (Test-AiToolingJsonProperty -Object $server -Name 'toolsHash') { [string]$server.toolsHash } else { '' }
     $actual = Get-AiToolingMcpToolsHash -Tools $tools
 
     if ([string]::IsNullOrWhiteSpace($expected)) {
@@ -420,7 +459,7 @@ foreach ($server in @($manifest.servers)) {
     }
 
     foreach ($tool in $tools) {
-        if ($null -eq $tool -or [string]::IsNullOrWhiteSpace([string]$tool.name)) {
+        if ($null -eq $tool -or -not (Test-AiToolingJsonProperty -Object $tool -Name 'name') -or [string]::IsNullOrWhiteSpace([string]$tool.name)) {
             Write-Host "FAIL  server '$($server.name)' has a tool with no name"
             $errors++
         }
