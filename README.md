@@ -318,13 +318,20 @@ gh auth status; $LASTEXITCODE            # should print 0
 ## Checking for updates
 
 ```powershell
-pwsh ./ai-tooling/scripts/check-ai-tooling-update.ps1 -Source LeighdePaor/ai-tooling
+pwsh ./ai-tooling/scripts/check-ai-tooling-update.ps1
 ```
 
-Read-only — it compares `ai-tooling/version.json` against the latest release and prints the exact
-command to run if an update is available. It never modifies your repository. Add
-`-FailIfUpdateAvailable` to use it as a CI gate that flags (without blocking) when tooling has
-drifted behind.
+Read-only — it compares `ai-tooling/version.json` against the latest GitHub Release and prints the
+current vs latest version, the release notes or compare URL, and the exact command to run if an
+update is available. If no GitHub Release exists, it falls back to the newest tag, then to the
+default branch commit. It never modifies your repository and never runs the updater.
+
+Agents run this check on session open and ask before pulling. Pass `-Source LeighdePaor/ai-tooling`
+to override the source recorded in `version.json`. Add `-FailIfUpdateAvailable` to use it as a CI
+gate that flags (without blocking the default exit code) when tooling has drifted behind. `-Force`
+bypasses the 24-hour local cache. Set `AI_TOOLING_SKIP_UPDATE_CHECK=1` or pass `-Skip` to opt out.
+The check uses a short network timeout and exits cleanly when offline, so session start is never
+blocked.
 
 ## Updating
 
@@ -341,8 +348,9 @@ before committing it.
 
 ## Caveats
 
-- These scripts require the `gh` CLI, authenticated against the source repository supplied with `-Source`.
-- They only work once the source repository has at least one published GitHub Release. If none exists yet, ask its maintainers to publish one before adopting it in a consuming repository.
+- `update-ai-tooling.ps1` requires the `gh` CLI, authenticated against the source repository supplied with `-Source`.
+- `check-ai-tooling-update.ps1` uses the GitHub HTTPS API from `pwsh` and does not require `gh`. An optional `GH_TOKEN` or `GITHUB_TOKEN` is sent when present.
+- The updater still expects a published GitHub Release (or a tag passed with `-Version`). The update check can fall back to tags or the default branch when no Release exists yet.
 
 ---
 
