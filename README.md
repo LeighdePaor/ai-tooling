@@ -533,3 +533,7 @@ every vendor-specific feature has been abstracted into the common layer.
 
 **Define shared AI knowledge once. Index it so it can be found. Expose it through native adapters.
 Keep the repository portable, understandable, and independent of any single AI vendor.**
+
+## License
+
+This repository is MIT-licensed. See [`LICENSE`](LICENSE).
