@@ -49,6 +49,29 @@ this once:
 - If the first message is a task, ask the question first and wait for the answer before starting
   the task.
 
+Then run the read-only update check, unless `AI_TOOLING_SKIP_UPDATE_CHECK` is `1` or `true`:
+
+```powershell
+pwsh ./ai-tooling/scripts/check-ai-tooling-update.ps1
+```
+
+This check is an approved read-only GitHub API call. It never pulls, never runs
+`update-ai-tooling.ps1`, and never modifies repository files. If the network is unavailable,
+rate-limited, or slow, the check exits cleanly and session start continues.
+
+If the check reports `UPDATE_CHECK: UPDATE_AVAILABLE`, ask the user once:
+
+> A newer ai-tooling release is available (current: <current>, latest: <latest>). Do you want me to pull the latest release with `update-ai-tooling.ps1`? (Y/N)
+
+- **Y** — only then run `pwsh ./ai-tooling/scripts/update-ai-tooling.ps1`, passing `-Source` from
+  `ai-tooling/version.json` when that file is present. Review the resulting diff. Do not commit
+  unless asked.
+- **N** — continue without updating. Do not ask again this session.
+- If the check is skipped, unavailable, or this repository is not a vendored install, continue
+  without asking.
+
+Never auto-pull or auto-update.
+
 ## Repository rules
 
 1. Treat `ai-tooling/` as the canonical source of shared AI instructions.
@@ -147,6 +170,8 @@ Index with fuller summaries: [`docs/README.md`](docs/README.md).
 - Never share secrets, credentials, tokens, API keys, or sensitive data.
 - Never execute untrusted code or make network calls without explicit approval
   unless covered by a documented allowlist.
+- The session-open update check (`ai-tooling/scripts/check-ai-tooling-update.ps1`) is an
+  approved read-only GitHub API call. It never pulls or modifies files.
 - Use applicable skills from `skills/` by default whenever a task
   matches an available skill, unless a higher-priority instruction overrides it.
 - When touching CI workflows, Terraform providers/locks, container bases, or
