@@ -42,7 +42,7 @@ jobs:
   route:
     # 'edited' also fires for title and body changes; reroute only when the
     # base branch changed, because that can move the PR between routes.
-    if: ${{ github.event_name != 'pull_request' || github.event.action != 'edited' || github.event.changes.base != null }}
+    if: ${{ vars.AI_REVIEW_ENABLED != 'false' && (github.event_name != 'pull_request' || github.event.action != 'edited' || github.event.changes.base != null) }}
     runs-on: ubuntu-latest
     outputs:
       route: ${{ steps.route.outputs.route }}
@@ -97,6 +97,7 @@ jobs:
 
   pipeline:
     needs: route
+    if: ${{ vars.AI_REVIEW_ENABLED != 'false' }}
     uses: ./.github/workflows/review-pipeline.yml
     with:
       pr_number: ${{ github.event.pull_request.number || inputs.pr_number }}

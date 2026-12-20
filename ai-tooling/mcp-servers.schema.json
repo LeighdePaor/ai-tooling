@@ -1,0 +1,60 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://github.com/LeighdePaor/ai-tooling/ai-tooling/mcp-servers.schema.json",
+  "title": "ai-tooling MCP server manifest",
+  "description": "Pinned inventory of MCP servers and SHA-256 hashes of canonicalized tool names, descriptions, and input schemas.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["schemaVersion", "servers"],
+  "properties": {
+    "$schema": { "type": "string" },
+    "schemaVersion": { "const": 1 },
+    "servers": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "name",
+          "source",
+          "version",
+          "transport",
+          "owner",
+          "approvedDate",
+          "tools",
+          "toolsHash"
+        ],
+        "properties": {
+          "name": { "type": "string", "minLength": 1 },
+          "source": { "type": "string", "minLength": 1 },
+          "version": { "type": "string", "minLength": 1 },
+          "digest": { "type": "string" },
+          "commit": { "type": "string", "pattern": "^[0-9a-f]{40}$" },
+          "transport": { "enum": ["stdio", "http", "sse"] },
+          "owner": { "type": "string", "minLength": 1 },
+          "approvedDate": { "type": "string", "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}$" },
+          "capabilities": {
+            "type": "array",
+            "uniqueItems": true,
+            "items": { "enum": ["private-data", "untrusted-input", "egress", "write"] }
+          },
+          "hitl": { "enum": ["required", "optional", "none"] },
+          "tools": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "additionalProperties": false,
+              "required": ["name", "description", "inputSchema"],
+              "properties": {
+                "name": { "type": "string", "minLength": 1 },
+                "description": { "type": "string" },
+                "inputSchema": { "type": "object" }
+              }
+            }
+          },
+          "toolsHash": { "type": "string", "pattern": "^[0-9a-f]{64}$" }
+        }
+      }
+    }
+  }
+}

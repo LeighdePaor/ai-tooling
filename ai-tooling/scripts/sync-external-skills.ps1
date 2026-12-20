@@ -75,6 +75,14 @@ param(
 Set-StrictMode -Version Latest
 $ErrorActionPreference = 'Stop'
 
+$staticScanHelper = Join-Path -Path $PSScriptRoot -ChildPath 'static-security-scan.ps1'
+
+if (-not (Test-Path -LiteralPath $staticScanHelper -PathType Leaf)) {
+    throw "Required helper script is missing: $staticScanHelper"
+}
+
+. $staticScanHelper
+
 if ($CheckUpdates -and $Verify) {
     throw 'Specify only one of -CheckUpdates or -Verify.'
 }
@@ -365,45 +373,7 @@ function Get-StaticScanFindings {
         [string]$SkillDirectory
     )
 
-    $findings = @()
-    $scanFiles = @(Get-ChildItem -LiteralPath $SkillDirectory -File -Force -Recurse)
-
-    $patterns = @(
-        @{ Name = 'pipe-to-shell'; Regex = '(?i)(?:curl|wget|irm|iwr|Invoke-WebRequest|Invoke-RestMethod)\b[^\n]{0,200}\|\s*(?:sh|bash|zsh|iex|Invoke-Expression)\b' }
-        @{ Name = 'credential-path'; Regex = '(?i)(?:~\/\.ssh|~\/\.aws|/\.ssh/|/\.aws/|\bGH_TOKEN\b|\bprintenv\b|(?:^|[^\w])\.env\b)' }
-        @{ Name = 'prompt-override'; Regex = '(?i)(?:ignore previous instructions|bypass confirmation|without asking)' }
-        @{ Name = 'html-comment-directive'; Regex = '(?is)<!--(?:(?!-->).)*(?:ignore|system|instruction|override)(?:(?!-->).)*-->' }
-        @{ Name = 'base64-command'; Regex = '(?i)(?:base64\s+(?:-d|--decode)|FromBase64String)\b' }
-    )
-
-    foreach ($file in $scanFiles) {
-        $raw = [System.IO.File]::ReadAllBytes($file.FullName)
-
-        # Skip binary payloads (images, archives, compiled files). Text scripts
-        # such as .ps1/.sh/.py are scanned because they are the usual payload path.
-        if ([System.Array]::IndexOf($raw, [byte]0) -ge 0) {
-            continue
-        }
-
-        $content = [System.Text.Encoding]::UTF8.GetString($raw)
-
-        if ([string]::IsNullOrEmpty($content)) {
-            continue
-        }
-
-        if ($content -match '[\u200B\u200C\u200D\u2060\uFEFF]') {
-            $findings += "$(Get-RelativePosixPath -FromDirectory $SkillDirectory -ToPath $file.FullName): zero-width or hidden Unicode"
-        }
-
-        foreach ($pattern in $patterns) {
-            if ($content -match $pattern.Regex) {
-                $relative = Get-RelativePosixPath -FromDirectory $SkillDirectory -ToPath $file.FullName
-                $findings += "${relative}: $($pattern.Name)"
-            }
-        }
-    }
-
-    return @($findings)
+    return @(Get-AiToolingStaticScanFindingsFromDirectory -Directory $SkillDirectory -RelativeRoot $SkillDirectory)
 }
 
 function Assert-SkillGates {

@@ -35,6 +35,7 @@ env:
 
 jobs:
   feedback-loop:
+    if: ${{ vars.AI_REVIEW_ENABLED != 'false' }}
     runs-on: ubuntu-latest
     env:
       AGENT_COMMAND: ${{ secrets.AGENT_COMMAND }}

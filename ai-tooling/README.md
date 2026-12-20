@@ -72,6 +72,7 @@ documents to be opened on demand — is what makes the guarantee affordable.
 | [`skills/`](skills/README.md) | First-party reusable workflows, one directory each, entry point `SKILL.md`. |
 | [`skills-external/`](skills-external/README.md) | Curated third-party skills, SHA-pinned via [`external-skills.json`](external-skills.json). Isolated from `skills/`. |
 | [`external-skills.json`](external-skills.json) | Allowlist, license/risk policy, upstream tag, and 40-character commit pin. |
+| [`mcp-servers.json`](mcp-servers.json) | Pinned MCP servers and SHA-256 hashes of canonicalized tool names, descriptions, and input schemas. |
 | [`agents/`](agents/README.md) | Canonical agent definitions. Vendor agent files adapt to these. |
 | [`docs/`](docs/README.md) | `reference/` for stable technical knowledge, `operations/` for runbooks. |
 | [`templates/`](templates/) | Reusable output shapes — plan, PR summary, deploy rollback. |
@@ -130,3 +131,17 @@ update your pin — that is the whole point of pinning rather than copying.
 7. **Indexed, not searched** — anything added must be findable from `instructions.md` without a
    filesystem sweep. `validate-ai-tooling.ps1` enforces this.
 8. **Human readable** — browsable and reviewable without running an AI tool.
+
+## Agentic security controls
+
+MCP servers are inventoried in [`mcp-servers.json`](mcp-servers.json) and checked
+with `pwsh ./ai-tooling/scripts/check-mcp-tools.ps1 -Verify`. Shared static
+scanning lives in `scripts/static-security-scan.ps1`. The generated
+[`docs/reference/asset-access-matrix.md`](docs/reference/asset-access-matrix.md)
+lists declared capability flags. The read-only
+[`agentic-security-audit`](skills/agentic-security-audit/SKILL.md) skill reviews
+the whole setup.
+
+Conceptual background: OWASP GenAI Security Project, "Securing Agentic
+Applications V2" (https://genai.owasp.org/resource/securing-agentic-applications-v2/).
+No text from that work is reproduced here. See [`../THIRD_PARTY_NOTICES.md`](../THIRD_PARTY_NOTICES.md).
