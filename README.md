@@ -64,6 +64,7 @@ repo/
 │   ├── scripts/
 │   │   ├── init.json
 │   │   ├── check-no-secrets.ps1  # pre-commit secrets check (setup installs the hook)
+│   │   ├── hard-safety-rules.ps1 # shared extract/sync helpers for generated adapter blocks
 │   │   ├── setup-ai-tooling.ps1
 │   │   ├── validate-ai-tooling.ps1
 │   │   ├── check-ai-tooling-update.ps1
@@ -172,8 +173,9 @@ pwsh ./ai-tooling/scripts/validate-ai-tooling.ps1
 ```
 
 The validator checks that the expected structure and adapter files are present and reference the
-canonical tooling, that the indexes match the filesystem, and that no machine-specific absolute
-paths have crept in.
+canonical tooling, that the indexes match the filesystem, that no machine-specific absolute
+paths have crept in, and that generated hard-safety-rules blocks in non-`@`-expanding adapters
+match `ai-tooling/instructions.md` byte-for-byte after LF normalization.
 
 ```text
 0 = validation passed
@@ -218,6 +220,7 @@ your-repo/
 │   │
 │   ├── scripts/
 │   │   ├── check-ai-tooling-update.ps1
+│   │   ├── hard-safety-rules.ps1
 │   │   └── update-ai-tooling.ps1
 │   │
 │   └── version.json       # which release/commit is installed
@@ -322,9 +325,10 @@ Review what changed upstream, then:
 pwsh ./ai-tooling/scripts/update-ai-tooling.ps1 -Version v1.3.0 -Source LeighdePaor/ai-tooling
 ```
 
-This re-vendors `ai-tooling/core/` entirely, updates `ai-tooling/version.json`, and leaves
-`ai-tooling/local/` and your adapter files untouched. Review the resulting diff like any other
-dependency bump before committing it.
+This re-vendors `ai-tooling/core/` entirely, updates `ai-tooling/version.json`, refreshes the
+generated hard-safety-rules block in adapters that do not reliably expand `@` imports, and leaves
+`ai-tooling/local/` otherwise untouched. Review the resulting diff like any other dependency bump
+before committing it.
 
 ## Caveats
 
@@ -352,7 +356,9 @@ tool.
 For instructions that apply regardless of the AI tool, update `ai-tooling/instructions.md`. Do not
 copy the same instruction into `AGENTS.md`, `CLAUDE.md`, `GEMINI.md`,
 `.github/copilot-instructions.md`, `.cursor/rules/` or `.windsurf/rules/` — those remain thin
-adapters.
+adapters. The only generated exception is the hard-safety-rules block: edit it only between the
+canonical markers in `ai-tooling/instructions.md`, then rerun `setup-ai-tooling.ps1` so the
+non-`@`-expanding adapters stay in sync.
 
 ## Adding documentation
 
@@ -476,6 +482,7 @@ permission validation and is recorded in the audit log. Full details, labels and
 - Shared instructions are under `ai-tooling/`, not duplicated between vendors.
 - **New skills, agents and documents are indexed in `ai-tooling/instructions.md` and their area README.**
 - **Vendor adapters import the canonical instructions rather than describing them in prose.**
+- **Hard safety rules are edited only in `ai-tooling/instructions.md`; generated adapter copies match that block.**
 - **Renamed or moved files have had every referring link updated.**
 - New documents carry `name` and `description` frontmatter.
 - New paths are repository-relative.
@@ -495,12 +502,19 @@ permission validation and is recorded in the audit log. Full details, labels and
 
 | Tool | Integration | Canonical instructions reach it by |
 | --- | --- | --- |
-| Claude Code | `CLAUDE.md` and `.claude/` | `@` import |
-| OpenAI Codex / AGENTS-compatible tools | `AGENTS.md` | `@` import where supported, else directive |
-| Gemini CLI | `GEMINI.md` | `@./` import |
-| GitHub Copilot | `.github/copilot-instructions.md` and `.github/` | `@` reference |
-| Cursor | `.cursor/rules/` and compatible `AGENTS.md` usage | `alwaysApply` rule + `@` reference |
-| Windsurf | `.windsurf/rules/` | Directive only — no import mechanism |
+| Claude Code | `CLAUDE.md` and `.claude/` | `@` import, expanded at load time |
+| OpenAI Codex / AGENTS-compatible tools | `AGENTS.md` | Pointer plus auto-inlined hard safety rules (`@` is not reliably expanded) |
+| Gemini CLI | `GEMINI.md` | `@./` import, expanded at load time |
+| GitHub Copilot | `.github/copilot-instructions.md` and `.github/` | `@` reference on CLI; auto-inlined hard safety rules because other Copilot surfaces do not reliably expand `@` |
+| Cursor | `.cursor/rules/` and compatible `AGENTS.md` usage | `alwaysApply` rule, pointer, and auto-inlined hard safety rules |
+| Windsurf | `.windsurf/rules/` | Directive plus auto-inlined hard safety rules — no import mechanism |
+
+`CLAUDE.md` and `GEMINI.md` keep their load-time `@` imports and do not carry a generated copy of
+the hard safety rules. `AGENTS.md`, `.github/copilot-instructions.md`, `.cursor/rules/ai-tooling.mdc`
+and `.windsurf/rules/ai-tooling.md` keep their pointer to `ai-tooling/instructions.md` and also
+carry a generated block synced by `setup-ai-tooling.ps1` / `update-ai-tooling.ps1`.
+`validate-ai-tooling.ps1` fails if that generated block is missing, malformed, or drifted from the
+canonical markers in `ai-tooling/instructions.md`.
 
 Support means the repository provides an appropriate integration point. It does not imply that
 every vendor-specific feature has been abstracted into the common layer.

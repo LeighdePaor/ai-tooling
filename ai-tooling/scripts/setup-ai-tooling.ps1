@@ -18,7 +18,10 @@
 
     Requires PowerShell 7+ (pwsh).
 
-    The script is idempotent and does not overwrite existing files.
+    The script is idempotent. Existing files are not silently overwritten,
+    except for the generated hard-safety-rules block in adapters that do not
+    reliably expand `@` imports at load time. That block is refreshed from
+    `ai-tooling/instructions.md` on every run.
 
 .PARAMETER Root
     Optional explicit repository root.
@@ -140,6 +143,14 @@ repository root explicitly:
 }
 
 $Root = Resolve-RepositoryRoot -ExplicitRoot $Root
+
+$hardSafetyRulesHelper = Join-Path -Path $PSScriptRoot -ChildPath 'hard-safety-rules.ps1'
+
+if (-not (Test-Path -LiteralPath $hardSafetyRulesHelper -PathType Leaf)) {
+    throw "Required helper script is missing: $hardSafetyRulesHelper"
+}
+
+. $hardSafetyRulesHelper
 
 Write-Host ""
 Write-Host "Repository root detected:"
@@ -817,6 +828,16 @@ New-FileIfMissing `
 
 This repository stores shared AI tooling under `ai-tooling/`.
 
+## Hard safety rules
+
+<!-- BEGIN HARD SAFETY RULES -->
+
+- Do not assume permission to deploy or modify production systems.
+- Never share or commit secrets, credentials, tokens, API keys, or other sensitive data.
+- Never delete, move, rename, or destructively overwrite files without explicit approval and a recoverable backup.
+
+<!-- END HARD SAFETY RULES -->
+
 ## Canonical locations
 
 - Agents: `ai-tooling/agents/`
@@ -866,8 +887,8 @@ read `ai-tooling/instructions.md` before performing repository work.
 
 That file is the index of every skill, agent and document in this repository.
 
-Treat `ai-tooling/` as the source of truth. Do not duplicate canonical
-instructions in this file.
+Treat `ai-tooling/` as the source of truth. The hard safety rules below are
+generated from `ai-tooling/instructions.md`; do not edit them here.
 '@
 
 # ---------------------------------------------------------------------------
@@ -958,12 +979,13 @@ New-FileIfMissing `
 
 @ai-tooling/instructions.md
 
-Copilot expands the `@` reference above and reads the file immediately. If a
-Copilot surface does not expand it, read `ai-tooling/instructions.md` before
-working in this repository — it is the index of every skill, agent and
+Copilot CLI expands the `@` reference above and reads the file immediately.
+Other Copilot surfaces do not reliably expand `@` imports, so the hard safety
+rules below are generated from `ai-tooling/instructions.md`. Read that file
+before working in this repository — it is the index of every skill, agent and
 document.
 
-Do not duplicate canonical repository instructions here.
+Do not edit the generated hard safety rules here.
 
 '@
 
@@ -988,8 +1010,8 @@ Cursor resolves an `@` reference with its own tools rather than inlining the
 file, so the directive above is what makes this reliable — the reference only
 saves Cursor from having to locate the file.
 
-Treat `ai-tooling/` as the source of truth. Do not duplicate canonical
-instructions here.
+Treat `ai-tooling/` as the source of truth. The hard safety rules below are
+generated from `ai-tooling/instructions.md`; do not edit them here.
 
 '@
 
@@ -1009,8 +1031,8 @@ Windsurf has no file-import mechanism, so this rule is a directive rather than
 a transclusion — unlike the Claude, Copilot and Gemini adapters, it depends on
 the agent choosing to open the file.
 
-Treat `ai-tooling/` as the source of truth. Do not duplicate canonical
-instructions here.
+Treat `ai-tooling/` as the source of truth. The hard safety rules below are
+generated from `ai-tooling/instructions.md`; do not edit them here.
 
 '@
 
@@ -1141,6 +1163,20 @@ directories act only as adapters to this directory.
 6. No duplicated canonical instructions.
 7. Thin vendor adapters.
 '@
+
+# ---------------------------------------------------------------------------
+# Generated hard safety rules
+#
+# CLAUDE.md and GEMINI.md expand `@` imports of the canonical instructions at
+# load time, so they keep the import and do not receive a generated copy.
+# Every other adapter is synced from the marked block in instructions.md.
+# ---------------------------------------------------------------------------
+
+Write-Host ""
+Write-Host "Syncing generated hard safety rules..."
+Write-Host ""
+
+Sync-AiToolingHardSafetyRules -Root $Root
 
 # ---------------------------------------------------------------------------
 # Complete
