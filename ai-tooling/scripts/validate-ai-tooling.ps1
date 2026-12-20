@@ -1129,7 +1129,7 @@ function Get-ExternalNormalizedLicense {
 
     switch -Regex ($compact) {
         '^(MIT|MIT LICENSE)$' { return 'MIT' }
-        '^(APACHE-2\.0|APACHE 2\.0|APACHE LICENSE,? VERSION 2\.0|APACHE-2)$' { return 'Apache-2.0' }
+        '^(APACHE-2\.0|APACHE 2\.0|APACHE 2|APACHE LICENSE,? VERSION 2\.0|APACHE-2)$' { return 'Apache-2.0' }
         '^(ISC|ISC LICENSE)$' { return 'ISC' }
         '^(BSD-2-CLAUSE|BSD 2-CLAUSE|BSD-2)$' { return 'BSD-2-Clause' }
         '^(BSD-3-CLAUSE|BSD 3-CLAUSE|BSD-3)$' { return 'BSD-3-Clause' }
@@ -1147,6 +1147,7 @@ function Get-ExternalTreeSha256 {
 
     $files = @(
         Get-ChildItem -LiteralPath $Directory -File -Force -Recurse |
+            Where-Object { $_.Name -notin @('.DS_Store', 'Thumbs.db') } |
             Sort-Object -Culture 'Invariant' {
                 ([System.IO.Path]::GetRelativePath($Directory, $_.FullName) -replace '\\', '/')
             }
