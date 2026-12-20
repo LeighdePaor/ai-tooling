@@ -64,6 +64,17 @@ Reusable workflows. Full detail and the `<stack>-verify` contract: [`skills/READ
 Authoring a new skill: [`skill-style-guide.md`](skill-style-guide.md) is normative — frontmatter,
 body structure, and the provenance/warning fields required on AI-authored skills.
 
+## External Skills (Curated)
+
+Third-party skills are isolated under [`skills-external/`](skills-external/README.md) and declared
+in [`external-skills.json`](external-skills.json). They never live in `skills/`. The allowlist is
+SHA-pinned; sync with `pwsh ./ai-tooling/scripts/sync-external-skills.ps1`. First-party skills
+above remain the default. No curated external skills are currently allowlisted.
+
+| Skill | Use it when |
+| --- | --- |
+| [`skills-external/README.md`](skills-external/README.md) | Adding, pinning, verifying, or upgrading a curated third-party skill. |
+
 ## Agents
 
 Execution agents. Planning happens inline in the main session, not in an agent. Roster and
@@ -92,7 +103,9 @@ Index with fuller summaries: [`docs/README.md`](docs/README.md).
 | Path | Holds |
 | --- | --- |
 | [`templates/`](templates/) | Reusable output shapes: [`plan.md`](templates/plan.md), [`pr-summary.md`](templates/pr-summary.md), [`deploy-rollback.md`](templates/deploy-rollback.md), [`handover.md`](templates/handover.md) and [`project-context.md`](templates/project-context.md) (used by `signoff`). |
-| `scripts/` | Setup, validation and update automation. PowerShell 7+ (`pwsh`), cross-platform. Includes `check-no-secrets.ps1`, which setup installs as a git pre-commit hook. |
+| `scripts/` | Setup, validation, external-skill sync, and update automation. PowerShell 7+ (`pwsh`), cross-platform. Includes `check-no-secrets.ps1`, which setup installs as a git pre-commit hook, and `sync-external-skills.ps1`. |
+| [`skills-external/`](skills-external/README.md) | Curated third-party skills, isolated from first-party `skills/`. |
+| [`external-skills.json`](external-skills.json) | SHA-pinned allowlist and license/risk policy for `skills-external/`. |
 | `work/` | Per-run working artifacts, gitignored. Plans in `work/plans/`, review and traceability output in `work/reviews/`, error and build logs in `work/logs/`. Exceptions that are committed: `work/handover/` (session handover, see `signin`/`signoff`) and `work/plans/backlog.md` (shared backlog ledger, see `backlog`). |
 
 ## Operating rules

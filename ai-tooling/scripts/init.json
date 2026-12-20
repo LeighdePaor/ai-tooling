@@ -10,6 +10,7 @@
     "ai-tooling/scripts",
 
     "ai-tooling/skills",
+    "ai-tooling/skills-external",
     "ai-tooling/skills/gradle-verify",
     "ai-tooling/skills/grill-me",
     "ai-tooling/skills/pr-summary",

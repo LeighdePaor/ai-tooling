@@ -60,6 +60,14 @@ Each `<stack>-verify` skill owns:
 Add a new `<stack>-verify` skill only when a real project needs that stack — don't pre-build ones
 nothing uses yet.
 
+## First-party vs external skills
+
+Skills in this directory are first-party. Curated third-party skills are vendored
+separately under [`../skills-external/`](../skills-external/README.md) so they
+cannot collide with these folders or inflate this index. Do not copy an upstream
+skill into `ai-tooling/skills/` unless you are adopting it as a first-party skill
+under a compatible license.
+
 ## Adding a skill
 
 Check here, and each `SKILL.md` description, before building a new workflow (`instructions.md` rule
