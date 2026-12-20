@@ -128,6 +128,7 @@ function Get-AiToolingMarkerCount {
         [string]$Content,
 
         [Parameter(Mandatory)]
+        [ValidateNotNullOrEmpty()]
         [string]$Marker
     )
 
@@ -153,9 +154,11 @@ function Get-AiToolingMarkedBlock {
         [string]$Content,
 
         [Parameter(Mandatory)]
+        [ValidateNotNullOrEmpty()]
         [string]$BeginMarker,
 
         [Parameter(Mandatory)]
+        [ValidateNotNullOrEmpty()]
         [string]$EndMarker,
 
         [Parameter(Mandatory)]
@@ -184,12 +187,11 @@ function Get-AiToolingMarkedBlock {
 
     $beginIndex = $normalized.IndexOf($BeginMarker, [System.StringComparison]::Ordinal)
     $endIndex = $normalized.IndexOf($EndMarker, [System.StringComparison]::Ordinal)
-
-    if ($endIndex -lt $beginIndex) {
-        throw "$SourceLabel has malformed hard-safety-rules markers: '$EndMarker' appears before '$BeginMarker'."
-    }
-
     $innerStart = $beginIndex + $BeginMarker.Length
+
+    if ($endIndex -lt $innerStart) {
+        throw "$SourceLabel has malformed hard-safety-rules markers: '$EndMarker' appears before or overlaps with '$BeginMarker'."
+    }
 
     if ($innerStart -lt $normalized.Length -and $normalized[$innerStart] -eq "`n") {
         $innerStart++
@@ -342,6 +344,10 @@ function Set-AiToolingGeneratedHardSafetyRules {
         -AdapterRelativePath $AdapterRelativePath
 
     $endExclusive = $current.EndIndex + $current.EndLength
+
+    if ($current.EndIndex -lt ($current.BeginIndex + $script:HardSafetyGeneratedBegin.Length) -or $endExclusive -lt $current.BeginIndex) {
+        throw "$AdapterRelativePath has malformed hard-safety-rules markers: '$($script:HardSafetyGeneratedEnd)' appears before or overlaps with '$($script:HardSafetyGeneratedBegin)'."
+    }
 
     if ($endExclusive -lt $existing.Length -and $existing[$endExclusive] -eq "`n") {
         $endExclusive++
