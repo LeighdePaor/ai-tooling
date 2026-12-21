@@ -21,6 +21,9 @@ are read on demand, not pulled into every session.
   changing adapters, or running a periodic security review. Does not fix CVEs, bump pins, or review a single PR.
 - **[`grill-me`](grill-me/SKILL.md)** — interviews the user with clarifying questions until reaching a common
   understanding of a request.
+- **[`i-have-adhd`](i-have-adhd/SKILL.md)** — shapes every response for a reader with ADHD: lead with the next
+  action, number multi-step work, restate state across turns, suppress tangents, give specific time estimates, and
+  make wins visible. Stays on for the session until the reader says `stop adhd mode` or `normal mode`.
 - **[`gradle-verify`](gradle-verify/SKILL.md)** — runs a Gradle build/test/coverage cycle quietly and reports a terse
   `BUILD:`/`COVERAGE:` sentinel instead of raw build output. Use on any Gradle/JVM project.
 - **[`cve-remediation`](cve-remediation/SKILL.md)** — fixes a known-vulnerable dependency: the minimum fixed version,
