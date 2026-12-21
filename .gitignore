@@ -14,6 +14,9 @@ ai-tooling/work/*/**
 !ai-tooling/work/plans/backlog.md
 # <<< ai-tooling work/ <<<
 
+# Local actionlint downloads are per-machine tooling.
+/work/tools/actionlint/
+
 # IntelliJ / JetBrains IDEs
 .idea/
 *.iml
