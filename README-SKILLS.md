@@ -23,6 +23,15 @@ what you would reach for it for. Follow a link for the full instructions.
   until you and the agent share a common understanding of the request, context and approach. Use it
   when a request is ambiguous and worth shaping before planning.
 
+## Output style
+
+- **[`i-have-adhd`](ai-tooling/skills/i-have-adhd/SKILL.md)** — shapes replies for a reader with
+  ADHD: lead with the next action, number multi-step work, restate state across turns, suppress
+  tangents, give specific time estimates, and make wins visible. Use it when you invoke
+  `/i-have-adhd` or ask for ADHD-friendly output. It stays on until you say `stop adhd mode` or
+  `normal mode`. Adapted from [Ayoub Ghriss (`@ayghri`)](https://github.com/ayghri/i-have-adhd)
+  at commit `658a9d0ff51e087300d864d8fa3569426337f997` (MIT).
+
 ## Review and quality
 
 - **[`review-feedback-loop`](ai-tooling/skills/review-feedback-loop/SKILL.md)** — harvests

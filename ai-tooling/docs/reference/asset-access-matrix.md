@@ -26,6 +26,7 @@ untrusted input, and an outbound path (`egress` or `write`) without
 | skill | cve-remediation | no | no | no | no | none | no |
 | skill | gradle-verify | no | no | no | no | none | no |
 | skill | grill-me | no | no | no | no | none | no |
+| skill | i-have-adhd | no | no | no | no | none | no |
 | skill | pr-summary | no | no | no | no | none | no |
 | skill | review-feedback-loop | no | no | no | no | none | no |
 | skill | signin | no | no | no | no | none | no |

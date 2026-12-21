@@ -102,6 +102,7 @@ Reusable workflows. Full detail and the `<stack>-verify` contract: [`skills/READ
 | [`ai-roi-audit`](skills/ai-roi-audit/SKILL.md) | You need an evidence-based estimate of engineering, review, testing, documentation and defect-prevention value created by AI coding and review agents, with confidence scores. |
 | [`agentic-security-audit`](skills/agentic-security-audit/SKILL.md) | You need a read-only audit of an agent setup — instructions, skills, MCP servers, permissions, hooks, and CI bots — for control-plane, identity, capability-composition, and tool-pin gaps. |
 | [`grill-me`](skills/grill-me/SKILL.md) | A request is ambiguous and you need to interview the user to consensus before planning. |
+| [`i-have-adhd`](skills/i-have-adhd/SKILL.md) | The reader has ADHD or asks for ADHD-friendly output — lead with the next action, number steps, restate state, and keep the session in that shape until they say stop. |
 | [`pr-summary`](skills/pr-summary/SKILL.md) | Writing a PR description or branch summary in the repository's established style. |
 | [`signin`](skills/signin/SKILL.md) | Starting or resuming a session — loads `work/handover/` context instead of scanning the repository. Read-only. |
 | [`signoff`](skills/signoff/SKILL.md) | Ending a session or handing off — writes the per-branch `work/handover/branches/<branch>/handover.md`, updates `project-context.md`, stages both for commit. |
