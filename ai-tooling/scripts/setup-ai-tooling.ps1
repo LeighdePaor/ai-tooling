@@ -1074,6 +1074,9 @@ generated from `ai-tooling/instructions.md`; do not edit them here.
 # fails validation immediately.
 # ---------------------------------------------------------------------------
 
+$mcpManifestPath = Get-RepoPath -Parts @('ai-tooling', 'mcp-servers.json')
+$createdMcpManifest = -not (Test-Path -LiteralPath $mcpManifestPath -PathType Leaf)
+
 New-FileIfMissing `
     -Parts @('ai-tooling', 'mcp-servers.json') `
     -Content @'
@@ -1274,10 +1277,40 @@ if (Test-Path -LiteralPath $mcpCheck -PathType Leaf) {
     Write-Host ""
     Write-Host "Verifying MCP tool-definition hashes..."
     Write-Host ""
-    & pwsh -NoLogo -NoProfile -NonInteractive -File $mcpCheck -Root $Root -Verify
 
-    if ($LASTEXITCODE -ne 0) {
+    $mcpCheckArgs = @(
+        '-NoLogo',
+        '-NoProfile',
+        '-NonInteractive',
+        '-File', $mcpCheck,
+        '-Root', $Root,
+        '-Verify'
+    )
+
+    if ($createdMcpManifest) {
+        $mcpCheckArgs += '-AllowUndeclaredAdapterServers'
+    }
+
+    $mcpOutput = & pwsh @mcpCheckArgs 2>&1
+    $mcpExitCode = $LASTEXITCODE
+
+    foreach ($line in @($mcpOutput)) {
+        Write-Host "$line"
+    }
+
+    if (0 -ne $mcpExitCode) {
         throw 'MCP tool-definition verification failed during setup.'
+    }
+
+    $mcpOutputText = (@($mcpOutput | ForEach-Object { "$_" }) -join "`n")
+
+    if ($createdMcpManifest -and $mcpOutputText -match "undeclared server '") {
+        Write-Host ""
+        Write-Host "WARN   Fresh setup created ai-tooling/mcp-servers.json with no declared servers."
+        Write-Host "WARN   Pre-existing adapter MCP config references server(s) that are not yet declared or pinned."
+        Write-Host "WARN   Declare each server in ai-tooling/mcp-servers.json, then run:"
+        Write-Host "WARN     pwsh ./ai-tooling/scripts/check-mcp-tools.ps1 -Update"
+        Write-Host "WARN     pwsh ./ai-tooling/scripts/check-mcp-tools.ps1 -Verify"
     }
 }
 
