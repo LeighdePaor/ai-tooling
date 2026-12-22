@@ -273,7 +273,8 @@ function Get-AiToolingYamlFrontMatterParts {
             $rest = $Matches[2]
             $value = $rest
 
-            if ($rest -match '^[|>][-+]?$') {
+            $trimmedRest = $rest.Trim()
+            if ($trimmedRest -match '^[|>][-+]?$') {
                 $collected = New-Object System.Collections.Generic.List[string]
                 $index++
 
@@ -282,7 +283,7 @@ function Get-AiToolingYamlFrontMatterParts {
                     $index++
                 }
 
-                $joiner = if ($rest.StartsWith('>')) { ' ' } else { "`n" }
+                $joiner = if ($trimmedRest.StartsWith('>')) { ' ' } else { [char]10 }
                 $value = ($collected -join $joiner)
                 $fields.Add([pscustomobject]@{ Key = $key; Value = $value })
                 continue
