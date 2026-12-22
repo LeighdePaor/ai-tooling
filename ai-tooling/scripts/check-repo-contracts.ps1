@@ -196,19 +196,24 @@ function Test-ContractLinkResolves {
         [string]$Target
     )
 
-    $fromFile = [System.IO.Path]::GetFullPath(
-        (Join-Path -Path (Split-Path -Parent $MarkdownFullPath) -ChildPath $Target)
-    )
+    try {
+        $fromFile = [System.IO.Path]::GetFullPath(
+            (Join-Path -Path (Split-Path -Parent $MarkdownFullPath) -ChildPath $Target)
+        )
 
-    if (Test-Path -LiteralPath $fromFile) {
-        return $true
+        if (Test-Path -LiteralPath $fromFile) {
+            return $true
+        }
+
+        $fromRoot = [System.IO.Path]::GetFullPath(
+            (Join-Path -Path $RootPath -ChildPath $Target)
+        )
+
+        return (Test-Path -LiteralPath $fromRoot)
     }
-
-    $fromRoot = [System.IO.Path]::GetFullPath(
-        (Join-Path -Path $RootPath -ChildPath $Target)
-    )
-
-    return (Test-Path -LiteralPath $fromRoot)
+    catch {
+        return $false
+    }
 }
 
 function Test-ContractIsJavaScriptTestFile {
@@ -322,7 +327,7 @@ function Get-AiToolingRepoContractFindings {
 
     if (Test-Path -LiteralPath $summaryPath -PathType Leaf) {
         $summaryBytes = [System.IO.File]::ReadAllBytes($summaryPath)
-        $summaryText = [System.Text.Encoding]::UTF8.GetString($summaryBytes)
+        $summaryText = [System.IO.File]::ReadAllText($summaryPath, [System.Text.Encoding]::UTF8)
         $summaryLines = @($summaryText -split '\r?\n')
 
         if ($summaryText.EndsWith("`n") -and $summaryLines.Count -gt 0 -and [string]::IsNullOrEmpty($summaryLines[-1])) {
