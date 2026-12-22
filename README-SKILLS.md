@@ -21,7 +21,8 @@ what you would reach for it for. Follow a link for the full instructions.
   items. Use it to capture work for later without losing it between sessions or branches.
 - **[`grill-me`](ai-tooling/skills/grill-me/SKILL.md)** — interviews you with clarifying questions
   until you and the agent share a common understanding of the request, context and approach. Use it
-  when a request is ambiguous and worth shaping before planning.
+  when a request is ambiguous and worth shaping before planning. Originator/contributor:
+  [@squirer](https://github.com/squirer).
 
 ## Output style
 
@@ -44,7 +45,7 @@ what you would reach for it for. Follow a link for the full instructions.
 - **[`gradle-verify`](ai-tooling/skills/gradle-verify/SKILL.md)** — runs a Gradle build, tests and
   optional coverage quietly and reports a terse `BUILD:`/`COVERAGE:` sentinel plus one line per
   real failure. Use it after a change in a Gradle/JVM project instead of burning context on raw
-  build logs.
+  build logs. Originator/contributor: [@squirer](https://github.com/squirer).
 
 ## Dependencies and security
 
