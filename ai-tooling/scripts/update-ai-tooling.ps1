@@ -492,6 +492,7 @@ else {
 }
 
 $mcpManifestPath = Join-Path -Path $Root -ChildPath 'ai-tooling/mcp-servers.json'
+$createdMcpManifest = $false
 
 if (-not (Test-Path -LiteralPath $mcpManifestPath)) {
     Set-Content -LiteralPath $mcpManifestPath -Encoding utf8NoBOM -Value @'
@@ -501,6 +502,7 @@ if (-not (Test-Path -LiteralPath $mcpManifestPath)) {
   "servers": []
 }
 '@
+    $createdMcpManifest = $true
     Write-Host "CREATE  ai-tooling/mcp-servers.json"
 }
 else {
@@ -511,16 +513,6 @@ else {
     }
     else {
         Write-Host "EXISTS  ai-tooling/mcp-servers.json (preserved)"
-    }
-}
-
-$mcpCheck = Join-Path -Path $Root -ChildPath 'ai-tooling/scripts/check-mcp-tools.ps1'
-
-if (Test-Path -LiteralPath $mcpCheck -PathType Leaf) {
-    & pwsh -NoLogo -NoProfile -NonInteractive -File $mcpCheck -Root $Root -Verify
-
-    if ($LASTEXITCODE -ne 0) {
-        throw 'MCP tool-definition verification failed after update.'
     }
 }
 
@@ -814,4 +806,48 @@ else {
 
 Write-Host "Commit: $commit"
 Write-Host ""
+
+# Verify MCP pins after scaffolding so a first-time install always writes
+# ai-tooling/local/, adapters, and version.json. A freshly created empty
+# mcp-servers.json must not abort the install when the repo already has
+# adapter MCP configs; later updates keep the strict gate.
+$mcpCheck = Join-Path -Path $Root -ChildPath 'ai-tooling/scripts/check-mcp-tools.ps1'
+
+if (Test-Path -LiteralPath $mcpCheck -PathType Leaf) {
+    $mcpCheckArgs = @(
+        '-NoLogo',
+        '-NoProfile',
+        '-NonInteractive',
+        '-File', $mcpCheck,
+        '-Root', $Root,
+        '-Verify'
+    )
+
+    if ($createdMcpManifest) {
+        $mcpCheckArgs += '-AllowUndeclaredAdapterServers'
+    }
+
+    $mcpOutput = & pwsh @mcpCheckArgs 2>&1
+    $mcpExitCode = $LASTEXITCODE
+
+    foreach ($line in @($mcpOutput)) {
+        Write-Host "$line"
+    }
+
+    if ($mcpExitCode -ne 0) {
+        throw 'MCP tool-definition verification failed after update.'
+    }
+
+    $mcpOutputText = (@($mcpOutput | ForEach-Object { "$_" }) -join "`n")
+
+    if ($createdMcpManifest -and $mcpOutputText -match "undeclared server '") {
+        Write-Host ""
+        Write-Host "WARN   Fresh install created ai-tooling/mcp-servers.json with no declared servers."
+        Write-Host "WARN   Pre-existing adapter MCP config references server(s) that are not yet declared or pinned."
+        Write-Host "WARN   Declare each server in ai-tooling/mcp-servers.json, then run:"
+        Write-Host "WARN     pwsh ./ai-tooling/scripts/check-mcp-tools.ps1 -Update"
+        Write-Host "WARN     pwsh ./ai-tooling/scripts/check-mcp-tools.ps1 -Verify"
+    }
+}
+
 Write-Host "Nothing has been committed. Review 'git status' and 'git diff' before committing."

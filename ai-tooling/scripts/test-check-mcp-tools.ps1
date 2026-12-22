@@ -252,7 +252,38 @@ Write-Output (`$names -join ',')
     [System.IO.File]::WriteAllText($adapterPath, "{ `"mcpServers`": { `"shadow`": { `"command`": `"npx`" } } }`n", $utf8)
     $undeclaredAdapter = Invoke-McpCheck -RepoRoot $tempRoot -Mode Verify
     Assert-True -Condition ($undeclaredAdapter.ExitCode -ne 0 -and $undeclaredAdapter.Output -match "undeclared server 'shadow'") -Message '-Verify fails when an adapter mcpServers entry is not in the manifest'
+    Assert-True -Condition ($undeclaredAdapter.Output -match '\.mcp\.json' -and $undeclaredAdapter.Output -match "adapter MCP config \.mcp\.json references undeclared server 'shadow'") -Message '-Verify FAIL names the adapter config path for an undeclared server'
+
+    $cursorAdapterDir = Join-Path -Path $tempRoot -ChildPath '.cursor'
+    $null = New-Item -ItemType Directory -Path $cursorAdapterDir -Force
+    $cursorAdapterPath = Join-Path -Path $cursorAdapterDir -ChildPath 'mcp.json'
+    [System.IO.File]::WriteAllText($cursorAdapterPath, "{ `"mcpServers`": { `"shadow`": { `"command`": `"npx`" } } }`n", $utf8)
+    $undeclaredMulti = Invoke-McpCheck -RepoRoot $tempRoot -Mode Verify
+    Assert-True -Condition (
+        $undeclaredMulti.ExitCode -ne 0 -and
+        $undeclaredMulti.Output -match "undeclared server 'shadow'" -and
+        $undeclaredMulti.Output -match '\.mcp\.json' -and
+        $undeclaredMulti.Output -match '\.cursor/mcp\.json'
+    ) -Message '-Verify FAIL lists every adapter config path that names an undeclared server'
+
+    $allowUndeclared = & pwsh -NoLogo -NoProfile -NonInteractive -File $scriptPath -Root $tempRoot -Verify -AllowUndeclaredAdapterServers 2>&1
+    $allowUndeclaredOutput = @($allowUndeclared | ForEach-Object { "$_" }) -join "`n"
+    Assert-True -Condition (
+        $LASTEXITCODE -eq 0 -and
+        $allowUndeclaredOutput -match "WARN  adapter MCP config" -and
+        $allowUndeclaredOutput -match "undeclared server 'shadow'" -and
+        $allowUndeclaredOutput -match 'PASSED with'
+    ) -Message '-AllowUndeclaredAdapterServers warns and exits 0 for undeclared adapter servers'
+
+    [System.IO.File]::WriteAllText($adapterPath, "{ not-json`n", $utf8)
+    $malformedAllow = & pwsh -NoLogo -NoProfile -NonInteractive -File $scriptPath -Root $tempRoot -Verify -AllowUndeclaredAdapterServers 2>&1
+    $malformedAllowOutput = @($malformedAllow | ForEach-Object { "$_" }) -join "`n"
+    Assert-True -Condition (
+        $LASTEXITCODE -ne 0 -and
+        $malformedAllowOutput -match 'not valid JSON'
+    ) -Message '-AllowUndeclaredAdapterServers still fails on malformed adapter JSON'
     Remove-Item -LiteralPath $adapterPath -Force
+    Remove-Item -LiteralPath $cursorAdapterPath -Force
 
     $updateScript = Join-Path -Path $PSScriptRoot -ChildPath 'update-ai-tooling.ps1'
 

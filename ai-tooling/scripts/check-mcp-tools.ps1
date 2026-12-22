@@ -12,7 +12,13 @@
     -Verify fails when a hash is missing or drifted, a tool definition changed
     without a matching hash, a server is unpinned (latest / floating / npx
     without a version), or an adapter MCP config names a server that is not
-    in the manifest.
+    in the manifest. Undeclared-server FAIL lines include the relative path of
+    each adapter config that names the server.
+
+    -AllowUndeclaredAdapterServers is for a freshly created empty
+    mcp-servers.json during first-time install. Undeclared adapter servers
+    then print WARN and do not fail verification. Malformed adapter JSON,
+    an invalid manifest, hash drift, and unpinned servers still fail.
 
     -Update recomputes toolsHash from the tool records already stored in the
     manifest. It does not contact MCP servers.
@@ -28,6 +34,11 @@
 
 .PARAMETER Update
     Recompute and write toolsHash values from the recorded tool definitions.
+
+.PARAMETER AllowUndeclaredAdapterServers
+    Treat adapter MCP servers that are missing from the manifest as warnings
+    instead of failures. Intended only for a first-time install that just
+    created an empty mcp-servers.json. Other verification failures still fail.
 
 .EXAMPLE
     pwsh ./ai-tooling/scripts/check-mcp-tools.ps1 -Verify
@@ -45,7 +56,10 @@ param(
     [switch]$Verify,
 
     [Parameter()]
-    [switch]$Update
+    [switch]$Update,
+
+    [Parameter()]
+    [switch]$AllowUndeclaredAdapterServers
 )
 
 Set-StrictMode -Version Latest
@@ -61,6 +75,10 @@ if (-not (Test-Path -LiteralPath $deterministicSortHelper -PathType Leaf)) {
 
 if ($Verify -and $Update) {
     throw 'Specify only one of -Verify or -Update.'
+}
+
+if ($Update -and $AllowUndeclaredAdapterServers) {
+    throw 'Specify -AllowUndeclaredAdapterServers only with -Verify.'
 }
 
 if (-not $Verify -and -not $Update) {
@@ -352,17 +370,21 @@ function Get-AiToolingAdapterServerNamesFromBlock {
     return @($names)
 }
 
-function Get-AiToolingAdapterMcpServerNames {
-    $names = New-Object 'System.Collections.Generic.HashSet[string]' ([System.StringComparer]::OrdinalIgnoreCase)
-    $candidates = @(
+function Get-AiToolingAdapterMcpConfigCandidates {
+    return @(
         '.mcp.json',
         '.cursor/mcp.json',
         '.vscode/mcp.json',
         '.claude/settings.json',
         '.claude/settings.local.json'
     )
+}
 
-    foreach ($relative in $candidates) {
+function Get-AiToolingAdapterMcpServerReferences {
+    $pathsByName = @{}
+    $canonicalName = @{}
+
+    foreach ($relative in @(Get-AiToolingAdapterMcpConfigCandidates)) {
         $path = Get-RepoPath -RelativePath $relative
 
         if (-not (Test-Path -LiteralPath $path -PathType Leaf)) {
@@ -392,12 +414,66 @@ function Get-AiToolingAdapterMcpServerNames {
             }
 
             foreach ($serverName in @(Get-AiToolingAdapterServerNamesFromBlock -Block $block)) {
-                [void]$names.Add($serverName)
+                if (-not $pathsByName.ContainsKey($serverName)) {
+                    $pathsByName[$serverName] = New-Object 'System.Collections.Generic.List[string]'
+                    $canonicalName[$serverName] = $serverName
+                }
+
+                if (-not $pathsByName[$serverName].Contains($relative)) {
+                    $pathsByName[$serverName].Add($relative)
+                }
             }
         }
     }
 
-    return @(Sort-AiToolingDeterministic -InputObject @($names))
+    $references = @(
+        foreach ($key in @($pathsByName.Keys)) {
+            [pscustomobject]@{
+                Name  = [string]$canonicalName[$key]
+                Paths = @($pathsByName[$key])
+            }
+        }
+    )
+
+    return @(Sort-AiToolingDeterministic -InputObject $references -Property Name)
+}
+
+function Get-AiToolingAdapterMcpServerNames {
+    $names = @(
+        foreach ($reference in @(Get-AiToolingAdapterMcpServerReferences)) {
+            [string]$reference.Name
+        }
+    )
+
+    return @(Sort-AiToolingDeterministic -InputObject $names)
+}
+
+function Format-AiToolingAdapterMcpConfigPaths {
+    param(
+        [Parameter()]
+        [AllowNull()]
+        $Paths
+    )
+
+    $unique = New-Object 'System.Collections.Generic.List[string]'
+
+    foreach ($path in @($Paths)) {
+        $text = [string]$path
+
+        if ([string]::IsNullOrWhiteSpace($text)) {
+            continue
+        }
+
+        if (-not $unique.Contains($text)) {
+            $unique.Add($text)
+        }
+    }
+
+    if ($unique.Count -eq 0) {
+        return 'adapter MCP config'
+    }
+
+    return ($unique -join ', ')
 }
 
 function Read-AiToolingMcpManifest {
@@ -479,6 +555,7 @@ if ($Update) {
 }
 
 $declared = New-Object 'System.Collections.Generic.HashSet[string]' ([System.StringComparer]::OrdinalIgnoreCase)
+$warnings = 0
 
 foreach ($server in @($manifest.servers)) {
     if ($null -eq $server -or -not (Test-AiToolingJsonProperty -Object $server -Name 'name') -or [string]::IsNullOrWhiteSpace([string]$server.name)) {
@@ -518,10 +595,19 @@ foreach ($server in @($manifest.servers)) {
     }
 }
 
-foreach ($adapterName in @(Get-AiToolingAdapterMcpServerNames)) {
+foreach ($reference in @(Get-AiToolingAdapterMcpServerReferences)) {
+    $adapterName = [string]$reference.Name
+    $configPaths = Format-AiToolingAdapterMcpConfigPaths -Paths $reference.Paths
+
     if (-not $declared.Contains($adapterName)) {
-        Write-Host "FAIL  adapter MCP config references undeclared server '$adapterName'"
-        $errors++
+        if ($AllowUndeclaredAdapterServers) {
+            Write-Host "WARN  adapter MCP config $configPaths references undeclared server '$adapterName'"
+            $warnings++
+        }
+        else {
+            Write-Host "FAIL  adapter MCP config $configPaths references undeclared server '$adapterName'"
+            $errors++
+        }
     }
     else {
         Write-Host "PASS  adapter MCP server '$adapterName' is declared in the manifest"
@@ -535,6 +621,11 @@ if (@($manifest.servers).Count -eq 0) {
 if ($errors -gt 0) {
     Write-Host "MCP tool verification FAILED with $errors error(s)."
     exit 1
+}
+
+if ($warnings -gt 0) {
+    Write-Host "MCP tool verification PASSED with $warnings warning(s)."
+    exit 0
 }
 
 Write-Host 'MCP tool verification PASSED.'
