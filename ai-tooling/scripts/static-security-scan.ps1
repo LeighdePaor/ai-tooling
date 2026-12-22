@@ -247,7 +247,7 @@ function Get-AiToolingYamlFrontMatterParts {
     $fields = New-Object System.Collections.Generic.List[pscustomobject]
     $body = $normalized
 
-    if ($normalized -notmatch '(?s)^---\n(.*?)\n---(?:\n(.*))?$') {
+    if ($normalized -notmatch '(?s)^---[ \t]*\n(.*?)\n---[ \t]*(?:\n(.*))?$') {
         return [pscustomobject]@{
             Fields = @()
             Body   = $normalized
@@ -515,7 +515,7 @@ function Get-AiToolingStaticScanFindingsFromFile {
     $content = [System.IO.File]::ReadAllText($FilePath)
     $findings = @(Get-AiToolingStaticScanFindingsFromText -Content $content -Label $Label)
     $normalized = ConvertTo-AiToolingScanLf -Text $content
-    $hasFrontMatter = $normalized -match '(?s)^---\n.*?\n---'
+    $hasFrontMatter = $normalized -match '(?s)^---[ \t]*\n.*?\n---[ \t]*(?:\n|$)'
     $extension = [System.IO.Path]::GetExtension($FilePath).ToLowerInvariant()
     $scanSkillDocument = (Test-AiToolingSkillDocumentName -FilePath $FilePath) -or
         $hasFrontMatter -or
