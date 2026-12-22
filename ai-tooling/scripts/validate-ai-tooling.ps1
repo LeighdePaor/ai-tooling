@@ -160,6 +160,14 @@ if (-not (Test-Path -LiteralPath $hardSafetyRulesHelper -PathType Leaf)) {
 
 . $hardSafetyRulesHelper
 
+$deterministicSortHelper = Join-Path -Path $PSScriptRoot -ChildPath 'deterministic-sort.ps1'
+
+if (-not (Test-Path -LiteralPath $deterministicSortHelper -PathType Leaf)) {
+    throw "Required helper script is missing: $deterministicSortHelper"
+}
+
+. $deterministicSortHelper
+
 $staticScanHelper = Join-Path -Path $PSScriptRoot -ChildPath 'static-security-scan.ps1'
 $capabilityHelper = Join-Path -Path $PSScriptRoot -ChildPath 'capability-controls.ps1'
 
@@ -298,7 +306,8 @@ $requiredFiles = @(
     'ai-tooling/scripts/test-check-repo-contracts.ps1',
 
     # Shared extract/sync helpers for generated hard safety rules
-    'ai-tooling/scripts/hard-safety-rules.ps1'
+    'ai-tooling/scripts/hard-safety-rules.ps1',
+    'ai-tooling/scripts/deterministic-sort.ps1'
 )
 
 # ---------------------------------------------------------------------------
@@ -1255,11 +1264,12 @@ function Get-ExternalTreeSha256 {
     )
 
     $files = @(
-        Get-ChildItem -LiteralPath $Directory -File -Force -Recurse |
-            Where-Object { $_.Name -notin @('.DS_Store', 'Thumbs.db') } |
-            Sort-Object -Culture 'Invariant' {
-                ([System.IO.Path]::GetRelativePath($Directory, $_.FullName) -replace '\\', '/')
-            }
+        Sort-AiToolingDeterministic -InputObject @(
+            Get-ChildItem -LiteralPath $Directory -File -Force -Recurse |
+                Where-Object { $_.Name -notin @('.DS_Store', 'Thumbs.db') }
+        ) -Key {
+            ([System.IO.Path]::GetRelativePath($Directory, $_.FullName) -replace '\\', '/')
+        }
     )
 
     $hasher = [System.Security.Cryptography.IncrementalHash]::CreateHash(

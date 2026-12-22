@@ -10,13 +10,22 @@
     private-data, untrusted-input, and an outbound path (egress or write)
     without hitl: required fails the lint.
 
-    The asset-access matrix is generated deterministically (invariant sort,
-    LF line endings) so validate-ai-tooling.ps1 can compare it byte-for-byte.
+    The asset-access matrix is generated deterministically (invariant
+    ignore-case sort, LF line endings) so validate-ai-tooling.ps1 can
+    compare it byte-for-byte.
 
     Dot-source this file. Requires PowerShell 7+.
 #>
 
 Set-StrictMode -Version Latest
+
+$deterministicSortHelper = Join-Path -Path $PSScriptRoot -ChildPath 'deterministic-sort.ps1'
+
+if (-not (Test-Path -LiteralPath $deterministicSortHelper -PathType Leaf)) {
+    throw "Required helper script is missing: $deterministicSortHelper"
+}
+
+. $deterministicSortHelper
 
 function Test-AiToolingCapabilityJsonProperty {
     param(
@@ -119,7 +128,7 @@ function Get-AiToolingDeclaredCapabilities {
     }
 
     return [pscustomobject]@{
-        Capabilities = @($capabilities | Sort-Object -Culture 'Invariant')
+        Capabilities = @(Sort-AiToolingDeterministic -InputObject @($capabilities))
         Hitl         = $hitl
     }
 }
@@ -164,7 +173,7 @@ function Get-AiToolingCapabilityUnits {
     $skillRoot = Join-Path -Path $skillRoot -ChildPath 'skills'
 
     if (Test-Path -LiteralPath $skillRoot -PathType Container) {
-        foreach ($skill in @(Get-ChildItem -LiteralPath $skillRoot -Directory | Sort-Object -Culture 'Invariant' Name)) {
+        foreach ($skill in @(Sort-AiToolingDeterministic -InputObject @(Get-ChildItem -LiteralPath $skillRoot -Directory) -Property Name)) {
             $skillFile = Join-Path -Path $skill.FullName -ChildPath 'SKILL.md'
 
             if (-not (Test-Path -LiteralPath $skillFile -PathType Leaf)) {
@@ -187,7 +196,7 @@ function Get-AiToolingCapabilityUnits {
     $agentRoot = Join-Path -Path $agentRoot -ChildPath 'agents'
 
     if (Test-Path -LiteralPath $agentRoot -PathType Container) {
-        foreach ($agent in @(Get-ChildItem -LiteralPath $agentRoot -File -Filter '*.md' | Where-Object { $_.Name -ne 'README.md' } | Sort-Object -Culture 'Invariant' Name)) {
+        foreach ($agent in @(Sort-AiToolingDeterministic -InputObject @(Get-ChildItem -LiteralPath $agentRoot -File -Filter '*.md' | Where-Object { 'README.md' -ne $_.Name }) -Property Name)) {
             $content = [System.IO.File]::ReadAllText($agent.FullName)
             $declared = Get-AiToolingDeclaredCapabilities -FrontMatter (Get-AiToolingFrontMatterBlock -Content $content)
             $units += [pscustomobject]@{
@@ -219,7 +228,7 @@ function Get-AiToolingCapabilityUnits {
             $caps = @()
 
             if (Test-AiToolingCapabilityJsonProperty -Object $server -Name 'capabilities') {
-                $caps = @($server.capabilities | ForEach-Object { ([string]$_).ToLowerInvariant() } | Sort-Object -Culture 'Invariant')
+                $caps = @(Sort-AiToolingDeterministic -InputObject @($server.capabilities | ForEach-Object { ([string]$_).ToLowerInvariant() }))
             }
 
             $hitl = 'none'
@@ -238,7 +247,7 @@ function Get-AiToolingCapabilityUnits {
         }
     }
 
-    return @($units | Sort-Object -Culture 'Invariant' Kind, Name)
+    return @(Sort-AiToolingDeterministic -InputObject @($units) -Property Kind, Name)
 }
 
 function New-AiToolingAssetAccessMatrix {

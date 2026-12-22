@@ -33,6 +33,14 @@ param(
 Set-StrictMode -Version Latest
 $ErrorActionPreference = 'Stop'
 
+$deterministicSortHelper = Join-Path -Path $PSScriptRoot -ChildPath 'deterministic-sort.ps1'
+
+if (-not (Test-Path -LiteralPath $deterministicSortHelper -PathType Leaf)) {
+    throw "Required helper script is missing: $deterministicSortHelper"
+}
+
+. $deterministicSortHelper
+
 function ConvertTo-AiToolingScanLf {
     param(
         [Parameter()]
@@ -545,10 +553,11 @@ function Get-AiToolingStaticScanFindingsFromDirectory {
     $root = if ([string]::IsNullOrWhiteSpace($RelativeRoot)) { $Directory } else { $RelativeRoot }
     $findings = @()
     $files = @(
-        Get-ChildItem -LiteralPath $Directory -File -Force -Recurse |
-            Sort-Object -Culture 'Invariant' {
-                ([System.IO.Path]::GetRelativePath($root, $_.FullName) -replace '\\', '/')
-            }
+        Sort-AiToolingDeterministic -InputObject @(
+            Get-ChildItem -LiteralPath $Directory -File -Force -Recurse
+        ) -Key {
+            ([System.IO.Path]::GetRelativePath($root, $_.FullName) -replace '\\', '/')
+        }
     )
 
     foreach ($file in $files) {
