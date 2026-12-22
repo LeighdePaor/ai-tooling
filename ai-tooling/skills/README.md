@@ -30,6 +30,8 @@ are read on demand, not pulled into every session.
   direct or transitive pin, verified through the matching `<stack>-verify` skill, and proof from a re-run audit that the CVE is gone.
 - **[`skill-creation`](skill-creation/SKILL.md)** — scaffolds a new skill under `ai-tooling/skills/`, stamping it with its
   authoring LLM and a standing warning that fires on every future invocation of that skill.
+- **[`skill-install-guard`](skill-install-guard/SKILL.md)** — run before installing, enabling, or trusting any agent skill.
+  Structural gate for LeaderboardCoup hard-reject rules, static analysis, and Windows/WSL IOC checks.
 - **[`review-feedback-loop`](review-feedback-loop/SKILL.md)** — harvests recurring review findings across human and AI
   review channels, keeps only durable lessons, and promotes repeated patterns into coding or architecture rules.
 - **[`supply-chain-currency`](supply-chain-currency/SKILL.md)** — before pinning GitHub Actions or Terraform providers,
