@@ -13,10 +13,11 @@
     mishandles empty strings on some hosts.
 
     This helper sorts with StringComparer.InvariantCultureIgnoreCase and
-    LINQ OrderBy/ThenBy. That matches the previous Sort-Object culture
-    order (culture-aware, case-insensitive, stable) on Windows PowerShell
-    5.1, PowerShell 7 on Windows, macOS, and Linux, including punctuation
-    and mixed-case keys used by asset-access-matrix.md and MCP tool hashes.
+    Array.Sort plus a Comparison delegate. That matches the previous
+    Sort-Object culture order (culture-aware, case-insensitive, stable)
+    on Windows PowerShell 5.1, PowerShell 7.0+, macOS, and Linux,
+    including punctuation and mixed-case keys used by
+    asset-access-matrix.md and MCP tool hashes.
 
     Dot-source this file. Requires PowerShell 7+.
 #>
@@ -47,8 +48,8 @@ function Sort-AiToolingDeterministic {
         return @()
     }
 
-    $comparer = [System.StringComparer]::InvariantCultureIgnoreCase
-    $rows = [System.Collections.Generic.List[object]]::new()
+    $rowList = [System.Collections.Generic.List[object]]::new()
+    $index = 0
 
     foreach ($item in $items) {
         $keys = @()
@@ -62,8 +63,23 @@ function Sort-AiToolingDeterministic {
                 if ($null -eq $item) {
                     $keys += $null
                 }
+                elseif ($item -is [System.Collections.IDictionary]) {
+                    if ($item.Contains($name)) {
+                        $keys += $item[$name]
+                    }
+                    else {
+                        $keys += $null
+                    }
+                }
                 else {
-                    $keys += [string]$item.$name
+                    $prop = $item.PSObject.Properties[$name]
+
+                    if ($null -ne $prop) {
+                        $keys += $prop.Value
+                    }
+                    else {
+                        $keys += $null
+                    }
                 }
             }
         }
@@ -74,39 +90,44 @@ function Sort-AiToolingDeterministic {
             $keys = @([string]$item)
         }
 
-        [void]$rows.Add([pscustomobject]@{
-                Item = $item
-                Keys = $keys
+        [void]$rowList.Add([pscustomobject]@{
+                Item  = $item
+                Keys  = @($keys)
+                Index = $index
             })
+        $index++
     }
 
-    $query = [System.Linq.Enumerable]::OrderBy[object, string](
-        $rows,
-        [Func[object, string]] {
-            param($row)
+    $rows = $rowList.ToArray()
+    $comparison = [System.Comparison[object]] {
+        param($a, $b)
 
-            if ($null -eq $row.Keys -or 0 -eq @($row.Keys).Count) {
-                return $null
+        $keysA = @($a.Keys)
+        $keysB = @($b.Keys)
+        $count = [System.Math]::Min($keysA.Count, $keysB.Count)
+
+        for ($i = 0; $i -lt $count; $i++) {
+            $left = $keysA[$i]
+            $right = $keysB[$i]
+            $leftText = if ($null -eq $left) { $null } else { [string]$left }
+            $rightText = if ($null -eq $right) { $null } else { [string]$right }
+            $diff = [System.StringComparer]::InvariantCultureIgnoreCase.Compare($leftText, $rightText)
+
+            if (0 -ne $diff) {
+                return $diff
             }
+        }
 
-            return $row.Keys[0]
-        },
-        $comparer
-    )
+        $lenDiff = $keysA.Count.CompareTo($keysB.Count)
 
-    $keyCount = @($rows[0].Keys).Count
+        if (0 -ne $lenDiff) {
+            return $lenDiff
+        }
 
-    for ($i = 1; $i -lt $keyCount; $i++) {
-        $index = $i
-        $query = [System.Linq.Enumerable]::ThenBy[object, string](
-            $query,
-            [Func[object, string]] {
-                param($row)
-                return $row.Keys[$index]
-            }.GetNewClosure(),
-            $comparer
-        )
+        return $a.Index.CompareTo($b.Index)
     }
 
-    return @($query | ForEach-Object { $_.Item })
+    [System.Array]::Sort($rows, $comparison)
+
+    return @($rows | ForEach-Object { $_.Item })
 }
