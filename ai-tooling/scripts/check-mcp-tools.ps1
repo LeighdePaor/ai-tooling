@@ -409,8 +409,16 @@ function Read-AiToolingMcpManifest {
         throw "MCP manifest is empty or invalid JSON: $ManifestPath"
     }
 
-    if (-not (Test-AiToolingJsonProperty -Object $manifest -Name 'schemaVersion') -or $manifest.schemaVersion -ne 1) {
-        throw 'Unsupported or missing mcp-servers schemaVersion.'
+    $schemaVersionProperty = $manifest.PSObject.Properties['schemaVersion']
+    $schemaVersionValue = $null
+    if ($null -ne $schemaVersionProperty) {
+        # Direct assignment keeps a one-element JSON array as an array. An if-expression
+        # would unwrap [1] to 1, and 1 -ne would then accept the malformed value.
+        $schemaVersionValue = $schemaVersionProperty.Value
+    }
+
+    if ($null -eq $schemaVersionProperty -or 1 -ne $schemaVersionValue) {
+        throw "Unsupported or missing mcp-servers schemaVersion. Expected schemaVersion: 1 in '$ManifestPath'."
     }
 
     if (-not (Test-AiToolingJsonProperty -Object $manifest -Name 'servers') -or $null -eq $manifest.servers) {
