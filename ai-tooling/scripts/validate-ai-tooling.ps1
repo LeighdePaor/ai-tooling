@@ -1547,6 +1547,7 @@ $scanTargets = @(
     @{ Kind = 'directory'; Path = 'ai-tooling/skills' }
     @{ Kind = 'directory'; Path = 'ai-tooling/agents' }
     @{ Kind = 'directory'; Path = 'ai-tooling/skills-external' }
+    @{ Kind = 'file'; Path = 'ai-tooling/external-skills.json' }
     @{ Kind = 'file'; Path = 'AGENTS.md' }
     @{ Kind = 'file'; Path = 'CLAUDE.md' }
     @{ Kind = 'file'; Path = 'GEMINI.md' }

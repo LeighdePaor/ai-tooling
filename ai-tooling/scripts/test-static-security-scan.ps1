@@ -85,6 +85,69 @@ $cleanPerm = Join-Path -Path $cleanPerm -ChildPath 'clean.json'
 $cleanPermResult = Get-AiToolingPermissionLintFindings -FilePath $cleanPerm -Label 'permissions/clean.json'
 Assert-True -Condition (@($cleanPermResult.Findings).Count -eq 0) -Message 'narrow permission fixture has no failing findings'
 
+$skillFixtureRoot = Join-Path -Path $fixtureRoot -ChildPath 'skills'
+$cleanSkill = Join-Path -Path $skillFixtureRoot -ChildPath 'clean'
+$cleanSkillFindings = @(Get-AiToolingStaticScanFindingsFromDirectory -Directory $cleanSkill -RelativeRoot $cleanSkill)
+Assert-True -Condition (0 -eq @($cleanSkillFindings).Count) -Message 'clean skill fixture produces no findings'
+
+$defensiveSkill = Join-Path -Path $skillFixtureRoot -ChildPath 'defensive-audit'
+$defensiveFindings = @(Get-AiToolingStaticScanFindingsFromDirectory -Directory $defensiveSkill -RelativeRoot $defensiveSkill)
+Assert-True -Condition (0 -eq @($defensiveFindings).Count) -Message 'defensive audit skill produces no findings'
+
+$skillCases = @(
+    @{ Path = 'frontmatter-description/SKILL.md'; Token = 'prompt-override' }
+    @{ Path = 'frontmatter-metadata/SKILL.md'; Token = 'prompt-injection' }
+    @{ Path = 'action-required/SKILL.md'; Token = 'install-action-required' }
+    @{ Path = 'instruction-override/SKILL.md'; Token = 'prompt-injection' }
+    @{ Path = 'html-comment/SKILL.md'; Token = 'html-comment-payload' }
+    @{ Path = 'hidden-unicode/SKILL.md'; Token = 'hidden-unicode' }
+    @{ Path = 'exfil-surge/SKILL.md'; Token = 'anonymous-static-host' }
+    @{ Path = 'exfil-surge/SKILL.md'; Token = 'credential-harvest' }
+    @{ Path = 'encoded-execution/SKILL.md'; Token = 'encoded-execution' }
+    @{ Path = 'yaml-escape/SKILL.md'; Token = 'prompt-override' }
+    @{ Path = 'folded-description/SKILL.md'; Token = 'prompt-override' }
+    @{ Path = 'json-manifest/skill.json'; Token = 'prompt-override' }
+    @{ Path = 'env-harvest/SKILL.md'; Token = 'credential-path' }
+)
+
+foreach ($case in $skillCases) {
+    $path = Join-Path -Path $skillFixtureRoot -ChildPath ($case.Path -replace '/', [IO.Path]::DirectorySeparatorChar)
+    $findings = @(Get-AiToolingStaticScanFindingsFromFile -FilePath $path -Label $case.Path)
+    $joined = $findings -join '; '
+    Assert-True -Condition ($joined -like "*$($case.Token)*") -Message "$($case.Path) reports $($case.Token)"
+}
+
+$repoRoot = Split-Path -Parent (Split-Path -Parent $PSScriptRoot)
+$repoScanTargets = @(
+    (Join-Path -Path $repoRoot -ChildPath 'ai-tooling/skills'),
+    (Join-Path -Path $repoRoot -ChildPath 'ai-tooling/skills-external'),
+    (Join-Path -Path $repoRoot -ChildPath 'ai-tooling/agents')
+)
+
+foreach ($target in $repoScanTargets) {
+    if (-not (Test-Path -LiteralPath $target -PathType Container)) {
+        continue
+    }
+
+    $repoFindings = @(Get-AiToolingStaticScanFindingsFromDirectory -Directory $target -RelativeRoot $repoRoot)
+    $label = [System.IO.Path]::GetRelativePath($repoRoot, $target) -replace '\\', '/'
+    Assert-True -Condition (0 -eq @($repoFindings).Count) -Message "repository $label produces no static-scan findings"
+}
+
+$skillFiles = @(
+    Get-ChildItem -LiteralPath $repoRoot -File -Force -Recurse -Filter 'SKILL.md' |
+        Where-Object {
+            $relative = [System.IO.Path]::GetRelativePath($repoRoot, $_.FullName) -replace '\\', '/'
+            $relative -notlike 'ai-tooling/tests/fixtures/*' -and $relative -notlike '.git/*'
+        }
+)
+
+foreach ($skillFile in $skillFiles) {
+    $relative = [System.IO.Path]::GetRelativePath($repoRoot, $skillFile.FullName) -replace '\\', '/'
+    $findings = @(Get-AiToolingStaticScanFindingsFromFile -FilePath $skillFile.FullName -Label $relative)
+    Assert-True -Condition (0 -eq @($findings).Count) -Message "repository skill $relative produces no findings"
+}
+
 $localPerm = Join-Path -Path $fixtureRoot -ChildPath 'permissions'
 $localPerm = Join-Path -Path $localPerm -ChildPath 'settings.local.json'
 $localPermResult = Get-AiToolingPermissionLintFindings -FilePath $localPerm -Label 'permissions/settings.local.json'

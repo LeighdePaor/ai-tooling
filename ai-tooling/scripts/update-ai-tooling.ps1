@@ -335,6 +335,36 @@ try {
         throw "Expected an ai-tooling/ directory in $Source at $Version but found none."
     }
 
+    # Fail closed before vendoring: scan incoming skills and agents, including
+    # SKILL.md frontmatter and markdown, with the release scanner when present.
+    $scanHelper = Join-Path -Path $sourceAiTooling -ChildPath 'scripts/static-security-scan.ps1'
+
+    if (-not (Test-Path -LiteralPath $scanHelper -PathType Leaf)) {
+        $scanHelper = Join-Path -Path $PSScriptRoot -ChildPath 'static-security-scan.ps1'
+    }
+
+    if (-not (Test-Path -LiteralPath $scanHelper -PathType Leaf)) {
+        throw "Required static security scanner is missing: $scanHelper"
+    }
+
+    . $scanHelper
+
+    foreach ($relative in @('skills', 'agents')) {
+        $scanDirectory = Join-Path -Path $sourceAiTooling -ChildPath $relative
+
+        if (-not (Test-Path -LiteralPath $scanDirectory -PathType Container)) {
+            continue
+        }
+
+        $scanFindings = @(Get-AiToolingStaticScanFindingsFromDirectory -Directory $scanDirectory -RelativeRoot $sourceAiTooling)
+
+        if (0 -lt @($scanFindings).Count) {
+            throw ("Incoming ai-tooling/$relative failed the static security scan:`n  " + ($scanFindings -join "`n  "))
+        }
+    }
+
+    Write-Host "SCAN   incoming skills and agents passed the static security scan"
+
     # -------------------------------------------------------------------
     # Vendor the shareable content into ai-tooling/core/
     #

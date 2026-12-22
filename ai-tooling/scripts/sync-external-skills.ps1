@@ -373,6 +373,8 @@ function Get-StaticScanFindings {
         [string]$SkillDirectory
     )
 
+    # Directory scan covers SKILL.md frontmatter/metadata, markdown bodies,
+    # and any skill JSON/YAML manifests before a staged skill is accepted.
     return @(Get-AiToolingStaticScanFindingsFromDirectory -Directory $SkillDirectory -RelativeRoot $SkillDirectory)
 }
 
