@@ -353,6 +353,30 @@ before committing it.
 - `check-ai-tooling-update.ps1` uses the GitHub HTTPS API from `pwsh` and does not require `gh`. An optional `GH_TOKEN` or `GITHUB_TOKEN` is sent when present.
 - The updater still expects a published GitHub Release (or a tag passed with `-Version`). The update check can fall back to tags or the default branch when no Release exists yet.
 
+## Known issues and workarounds
+
+### Pre-existing adapter MCP servers (`WARN` on first-time install, fail-closed on subsequent updates)
+
+`pwsh ./ai-tooling/scripts/check-mcp-tools.ps1 -Verify` is an MCP supply-chain security gate. It catches silent server additions in adapter MCP config, unpinned servers, and tool-definition rug-pulls / hash drift.
+
+**First-time install.** When you run `update-ai-tooling.ps1` or `setup-ai-tooling.ps1` for the first time into a repository that already has an editor/adapter MCP config (`.cursor/mcp.json`, `.mcp.json`, `.vscode/mcp.json`, `.claude/settings.json`, or `.claude/settings.local.json`) referencing servers (for example `terraform`), the installer finishes full scaffolding and emits a `WARN` naming the undeclared server(s) and adapter config path(s). It does not abort.
+
+**Subsequent updates.** Once `ai-tooling/mcp-servers.json` already exists, `-Verify` fails closed and aborts the update if any adapter MCP config still references an undeclared server, or if a pinned server's tool hash has drifted.
+
+**Workaround / resolution.** Declare each legitimate server in `ai-tooling/mcp-servers.json` with its reviewed pin and tool definitions (`-Update` recomputes `toolsHash` from those records; it does not contact MCP servers or copy servers out of adapter config). Then, in PowerShell:
+
+```powershell
+pwsh ./ai-tooling/scripts/check-mcp-tools.ps1 -Update
+```
+
+Review the diff in `ai-tooling/mcp-servers.json`, then confirm:
+
+```powershell
+pwsh ./ai-tooling/scripts/check-mcp-tools.ps1 -Verify
+```
+
+Or remove the unused server entry from the adapter MCP config file named in the warning or error.
+
 ---
 
 ## Contributing
@@ -458,16 +482,12 @@ pwsh ./ai-tooling/scripts/check-mcp-tools.ps1 -Verify
 pwsh ./ai-tooling/scripts/check-mcp-tools.ps1 -Update
 ```
 
-A first-time `update-ai-tooling.ps1` install creates an empty
-`ai-tooling/mcp-servers.json`. If the repository already has adapter MCP
-config (`.mcp.json`, `.cursor/mcp.json`, `.vscode/mcp.json`,
-`.claude/settings.json`, or `.claude/settings.local.json`) naming servers
-that are not yet declared, the install finishes scaffolding and prints a
-warning. Declare and pin those servers, then run `-Update` and `-Verify`.
-Later updates keep the strict gate: undeclared adapter servers fail.
-
 `-Update` does not contact MCP servers. Record the reviewed tool definitions in
 the manifest first, then refresh the hashes.
+
+A first-time install that finds undeclared adapter MCP servers warns instead of
+aborting; later updates fail closed. See
+[Known issues and workarounds](#known-issues-and-workarounds).
 
 ## Agentic security attribution
 
