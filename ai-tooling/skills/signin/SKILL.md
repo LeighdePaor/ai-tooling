@@ -39,7 +39,7 @@ Never read other branches' folders or `archive/` files unless the user explicitl
    - This is the approved session-open GitHub API call. It never pulls and never modifies files.
    - If it reports `UPDATE_CHECK: UPDATE_AVAILABLE`, show current vs latest, the notes/compare URL, and ask: `A newer ai-tooling release is available. Pull the latest release with update-ai-tooling.ps1? (Y/N)`.
    - Run `update-ai-tooling.ps1` only after an explicit **Y**. Never auto-pull.
-   - If the check is skipped, unavailable, or this is not a vendored install, continue `signin` without asking.
+   - If the check is skipped, unavailable, or this is not a vendored install, continue `signin` and do not ask again.
 2. Resolve the branch folder with local reads:
    - `git branch --show-current` → `<branch>`, mapped to a path exactly as `signoff` rule 2 does (nested on `/`; Windows-invalid characters and spaces → `-`; detached HEAD → `_detached/<short-sha>`).
    - `DIR=ai-tooling/work/handover/branches/<branch>`.

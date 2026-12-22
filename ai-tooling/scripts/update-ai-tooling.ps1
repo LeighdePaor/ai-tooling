@@ -265,7 +265,7 @@ try {
     $scriptsPath = Join-Path -Path $Root -ChildPath 'ai-tooling/scripts'
     $null = New-Item -ItemType Directory -Path $scriptsPath -Force
 
-    foreach ($scriptName in @('update-ai-tooling.ps1', 'check-ai-tooling-update.ps1', 'sync-external-skills.ps1', 'hard-safety-rules.ps1', 'static-security-scan.ps1', 'check-mcp-tools.ps1', 'capability-controls.ps1')) {
+    foreach ($scriptName in @('update-ai-tooling.ps1', 'check-ai-tooling-update.ps1', 'sync-external-skills.ps1', 'hard-safety-rules.ps1', 'static-security-scan.ps1', 'check-mcp-tools.ps1', 'capability-controls.ps1', 'check-repo-contracts.ps1')) {
         $sourceScript = Join-Path -Path $sourceAiTooling -ChildPath "scripts/$scriptName"
 
         if (Test-Path -LiteralPath $sourceScript) {
@@ -390,11 +390,34 @@ they do not replace them.
 Do not edit anything under `ai-tooling/core/`; it is overwritten on every
 update. Put repository-specific rules, conventions, and exceptions here
 instead.
+
+Before writing or changing code, including the first commit of a pull request
+and every later fix round, read `.ai/ai-prompt-summary.md` when it exists,
+then `.ai/coding-standards.md` and `.ai/architecture-rules.md` as needed.
+Do not treat `ai-tooling/core/docs/review/` as this repository's harvested
+standards. Include a `Review lessons applied:` line in the pull request body.
+
+Harvested lessons for this repository belong under `.ai/`, not under
+`ai-tooling/core/docs/review/`.
 '@
     Write-Host "CREATE  ai-tooling/local/instructions.md"
 }
 else {
     Write-Host "EXISTS  ai-tooling/local/instructions.md"
+
+    $existingLocal = Get-Content -LiteralPath $localInstructions -Raw
+
+    if ($existingLocal -notmatch [regex]::Escape('.ai/ai-prompt-summary.md')) {
+        Add-Content -LiteralPath $localInstructions -Encoding utf8NoBOM -Value @'
+
+Before writing or changing code, including the first commit of a pull request
+and every later fix round, read `.ai/ai-prompt-summary.md` when it exists,
+then `.ai/coding-standards.md` and `.ai/architecture-rules.md` as needed.
+Do not treat `ai-tooling/core/docs/review/` as this repository's harvested
+standards. Include a `Review lessons applied:` line in the pull request body.
+'@
+        Write-Host "UPDATE  ai-tooling/local/instructions.md (added review-contract pointer)"
+    }
 }
 
 # ---------------------------------------------------------------------------
@@ -442,6 +465,11 @@ first, then `ai-tooling/local/instructions.md`.
 
 The hard safety rules below are generated from
 `ai-tooling/core/instructions.md`; do not edit them here.
+
+Before writing or changing code, including the first commit of a pull request
+and every later fix round: if `.ai/ai-prompt-summary.md` exists, read it, then
+read `.ai/coding-standards.md` and `.ai/architecture-rules.md` as needed.
+Include a `Review lessons applied:` line in the pull request body.
 '@
 
 New-AdapterFileIfMissing -RelativePath 'CLAUDE.md' -Content @'
@@ -457,6 +485,11 @@ Both lines are imports, not suggestions: Claude Code expands `@` paths at load
 time. A path written inside backticks is deliberately *not* imported.
 
 Do not duplicate shared instructions in this file.
+
+Before writing or changing code, including the first commit of a pull request
+and every later fix round: if `.ai/ai-prompt-summary.md` exists, read it, then
+read `.ai/coding-standards.md` and `.ai/architecture-rules.md` as needed.
+Include a `Review lessons applied:` line in the pull request body.
 '@
 
 New-AdapterFileIfMissing -RelativePath 'GEMINI.md' -Content @'
@@ -464,6 +497,11 @@ New-AdapterFileIfMissing -RelativePath 'GEMINI.md' -Content @'
 
 @./ai-tooling/core/instructions.md
 @./ai-tooling/local/instructions.md
+
+Before writing or changing code, including the first commit of a pull request
+and every later fix round: if `.ai/ai-prompt-summary.md` exists, read it, then
+read `.ai/coding-standards.md` and `.ai/architecture-rules.md` as needed.
+Include a `Review lessons applied:` line in the pull request body.
 '@
 
 New-AdapterFileIfMissing -RelativePath '.github/copilot-instructions.md' -Content @'
@@ -480,6 +518,11 @@ Copilot surfaces do not reliably expand `@` imports, so the hard safety rules
 below are generated from `ai-tooling/core/instructions.md`. If a Copilot
 surface does not expand the imports, read `ai-tooling/core/instructions.md`
 first, then `ai-tooling/local/instructions.md`.
+
+Before writing or changing code, including the first commit of a pull request
+and every later fix round: if `.ai/ai-prompt-summary.md` exists, read it, then
+read `.ai/coding-standards.md` and `.ai/architecture-rules.md` as needed.
+Include a `Review lessons applied:` line in the pull request body.
 '@
 
 New-AdapterFileIfMissing -RelativePath '.cursor/rules/ai-tooling.mdc' -Content @'
@@ -500,6 +543,11 @@ file, so the directive above is what makes this reliable.
 
 The hard safety rules below are generated from
 `ai-tooling/core/instructions.md`; do not edit them here.
+
+Before writing or changing code, including the first commit of a pull request
+and every later fix round: if `.ai/ai-prompt-summary.md` exists, read it, then
+read `.ai/coding-standards.md` and `.ai/architecture-rules.md` as needed.
+Include a `Review lessons applied:` line in the pull request body.
 '@
 
 New-AdapterFileIfMissing -RelativePath '.windsurf/rules/ai-tooling.md' -Content @'
@@ -515,7 +563,45 @@ the agent choosing to open the files.
 
 The hard safety rules below are generated from
 `ai-tooling/core/instructions.md`; do not edit them here.
+
+Before writing or changing code, including the first commit of a pull request
+and every later fix round: if `.ai/ai-prompt-summary.md` exists, read it, then
+read `.ai/coding-standards.md` and `.ai/architecture-rules.md` as needed.
+Include a `Review lessons applied:` line in the pull request body.
 '@
+
+# Existing adapters are not rewritten wholesale. Append the Mode B pointer
+# when an older adapter is missing it, so a vendored update still wires
+# coding agents to the consuming repository's prompt summary.
+$modeBPointer = @'
+
+Before writing or changing code, including the first commit of a pull request
+and every later fix round: if `.ai/ai-prompt-summary.md` exists, read it, then
+read `.ai/coding-standards.md` and `.ai/architecture-rules.md` as needed.
+Include a `Review lessons applied:` line in the pull request body.
+'@
+
+foreach ($relative in @(
+        'AGENTS.md',
+        'CLAUDE.md',
+        'GEMINI.md',
+        '.github/copilot-instructions.md',
+        '.cursor/rules/ai-tooling.mdc',
+        '.windsurf/rules/ai-tooling.md'
+    )) {
+    $adapterPath = Join-Path -Path $Root -ChildPath $relative
+
+    if (-not (Test-Path -LiteralPath $adapterPath -PathType Leaf)) {
+        continue
+    }
+
+    $adapterContent = Get-Content -LiteralPath $adapterPath -Raw
+
+    if ($adapterContent -notmatch [regex]::Escape('.ai/ai-prompt-summary.md')) {
+        Add-Content -LiteralPath $adapterPath -Encoding utf8NoBOM -Value $modeBPointer
+        Write-Host "UPDATE  $relative (added review-contract pointer)"
+    }
+}
 
 # ---------------------------------------------------------------------------
 # Generated hard safety rules

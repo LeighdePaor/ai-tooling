@@ -8,7 +8,9 @@ this file owns the *shape*.
 1. **Bullet list** (dashes). First bullet is a one-line `Implementation for the <feature>.`
    (or `Fix for …` / `Change to …`). Then an API path bullet (`API: POST /path/to/resource`) if it's
    an endpoint. Then the behavior / override / difference bullets. Then any cross-cutting fix bullets
-   last.
+   last. Include a `Review lessons applied:` line that names the harvested rules this change
+   followed. For each new branch, the summary or the verification notes should answer: what fails
+   if I revert the new branch?
 2. **For a new or changed endpoint only** — a `Request sample:` section: a fenced block with a full,
    runnable request (curl, httpie, or whatever client the project's own docs/tests use) including any
    required headers and a complete request body — populate every field the endpoint actually accepts,

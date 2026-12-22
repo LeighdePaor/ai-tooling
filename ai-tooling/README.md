@@ -102,6 +102,16 @@ ai-tooling/
 Every adapter reads `core/instructions.md` first, then `local/instructions.md`. Local instructions
 **supplement** the core ones; they never replace them.
 
+Before writing code, including the first commit of a pull request and every later fix round,
+read `.ai/ai-prompt-summary.md` when it exists, then `.ai/coding-standards.md` and
+`.ai/architecture-rules.md` as needed. Do not treat `ai-tooling/core/docs/review/` as the
+consuming repository's harvested standards. Include a `Review lessons applied:` line in the
+pull request body. Keep `.ai/ai-prompt-summary.md` at or under 100 lines and 6 KiB.
+
+Run `pwsh ./ai-tooling/scripts/check-repo-contracts.ps1` to catch broken Markdown links,
+`args.map(String)` in JavaScript or TypeScript tests, `git check-ignore` without `--no-index`,
+and an oversized prompt summary.
+
 **Never edit anything under `core/`.** An update deletes and re-vendors that directory wholesale, so
 your changes disappear with no warning and no diff. Repository-specific rules, extra skills and
 overrides go in `local/`.

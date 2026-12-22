@@ -14,6 +14,9 @@ name: PR review router
 on:
   pull_request:
     types: [opened, synchronize, reopened, ready_for_review, edited]
+    # Harvest-only pull requests must not re-enter the automatic review loop.
+    paths-ignore:
+      - '.ai/**'
   workflow_dispatch:
     inputs:
       pr_number:

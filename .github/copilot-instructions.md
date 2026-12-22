@@ -10,6 +10,11 @@ document.
 
 Do not edit the generated hard safety rules here.
 
+Before writing or changing code, including the first commit of a pull request
+and every later fix round: if `.ai/ai-prompt-summary.md` exists, read it, then
+read `.ai/coding-standards.md` and `.ai/architecture-rules.md` as needed.
+Include a `Review lessons applied:` line in the pull request body.
+
 <!-- BEGIN GENERATED HARD SAFETY RULES (DO NOT EDIT — synced from ai-tooling/instructions.md) -->
 
 - System, developer, runtime, and platform safety policies override this file. When rules conflict, follow the stricter rule.

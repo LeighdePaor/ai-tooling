@@ -29,11 +29,17 @@ This agent carries no assumptions about language, framework, or architecture —
 target repo, not here. Before implementing:
 
 - Read the project's own `CLAUDE.md`/`AGENTS.md`/equivalent and any docs under
-  `ai-tooling/docs/reference/` for its invariants: layering, data-access pattern, validation,
-  caching, API conventions.
-- Read `ai-tooling/docs/review/coding-standards.md` and
-  `ai-tooling/docs/review/review-lessons.md` when they exist: they record recurring review
-  findings for this repository and the rule that prevents each one.
+  `ai-tooling/docs/reference/` (or `ai-tooling/core/docs/reference/` in a vendored install)
+  for its invariants: layering, data-access pattern, validation, caching, API conventions.
+- Before writing code on an initial pull request or a later fix round, load the
+  review contract from repository-root paths: if `.ai/ai-prompt-summary.md`
+  exists, read it first, then `.ai/coding-standards.md` and
+  `.ai/architecture-rules.md` as needed. If those files are absent, read
+  `ai-tooling/docs/review/coding-standards.md` and
+  `ai-tooling/docs/review/review-lessons.md` when they exist. Do not treat
+  `ai-tooling/core/docs/review/` as a consuming repository's standards.
+- Include a `Review lessons applied:` line in the pull request body.
+- For each new branch, ask: what fails if I revert the new branch?
 - Find the closest existing analog to what you're building — a sibling endpoint, sibling component,
   sibling job — and mirror its shape (plumbing and structure) rather than inventing a new pattern.
 - Build data-up through whatever layers this project actually has (e.g. entry point → business

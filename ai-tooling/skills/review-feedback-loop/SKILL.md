@@ -30,13 +30,29 @@ Do NOT use this skill for:
 - writing feature-specific implementation notes
 - preserving reviewer opinions that are not repository-wide engineering guidance
 
-# output locations (ai-tooling layout)
+# output locations
+
+Resolve the harvest root from the repository layout. Use repository-root paths.
+
+If a `.ai/` directory exists, write there:
+
+- `.ai/review-lessons.md`
+- `.ai/coding-standards.md`
+- `.ai/architecture-rules.md`
+- `.ai/ai-prompt-summary.md`
+- `.ai/review-history/yyyy-mm-dd-pr123.md`
+- `.ai/metrics/review-trends.md`
+
+Otherwise, in the tooling source repository, write:
 
 - `ai-tooling/docs/review/coding-standards.md`
 - `ai-tooling/docs/review/architecture-rules.md`
 - `ai-tooling/docs/review/review-lessons.md`
 - `ai-tooling/work/review-history/yyyy-mm-dd-pr123.md`
 - `ai-tooling/work/review-history/metrics/review-trends.md`
+
+Never write harvested lessons into `ai-tooling/core/docs/review/`. That tree is the vendored
+template and is overwritten on update.
 
 # workflow
 
@@ -65,6 +81,8 @@ Normalize each finding into:
 ## 3) Deduplicate observations
 
 Group semantically equivalent findings into one pattern. Keep a source-occurrence count.
+Count independent occurrences (different change or different root cause), not the number of
+reviewer reports.
 
 ## 4) Categorize each finding
 
@@ -114,9 +132,14 @@ Example transformation:
 - Input: `Service created a database session but never disposed it.`
 - Rule: `Always use context managers or dependency injection to dispose database sessions.`
 
+When a permanent rule is a repeat async deadline, denied-versus-unavailable, or stale-state
+pattern, also point at
+[`docs/review/shared-async-primitives.md`](../../docs/review/shared-async-primitives.md)
+so the consuming repository can enforce it in a shared helper.
+
 ## 8) Update review lessons
 
-Append or refresh entries in `ai-tooling/docs/review/review-lessons.md` using this exact format:
+Append or refresh entries in the harvest-root `review-lessons.md` using this exact format:
 
 ```markdown
 ## Lesson Title
@@ -139,6 +162,18 @@ Confidence
 - High / Medium / Low
 ```
 
+# harvest cadence
+
+Mode A harvests are batched. Do not open a standalone harvest pull request after every
+merged change.
+
+- Prefer a weekly harvest, or a harvest after about 10 merged non-Dependabot pull requests.
+- Skip a standalone harvest pull request when the only change is a source-count bump, or
+  when the only new item is a single one-occurrence candidate.
+- Keep artifacts and the local snapshot even when no harvest pull request is opened.
+- Exclude `.ai/**` from automatic AI review loops so a harvest pull request cannot start
+  another bot review cycle.
+
 # repository-awareness gate
 
 Before creating or changing any rule:
@@ -152,19 +187,32 @@ Before creating or changing any rule:
 
 If the same lesson appears **3 or more times**:
 
-- promote from `ai-tooling/docs/review/review-lessons.md`
-- to:
-  - `ai-tooling/docs/review/coding-standards.md`, or
-  - `ai-tooling/docs/review/architecture-rules.md`
+- promote from the harvest-root `review-lessons.md`
+- to the harvest-root `coding-standards.md` or `architecture-rules.md`
 
 Promotion target selection:
 
 - architecture/system boundary guidance -> `architecture-rules.md`
 - implementation/testing/security/convention guidance -> `coding-standards.md`
 
+A below-threshold promotion is allowed only for a genuinely cross-cutting security or
+architecture rule. A style nit, a single-call-site defect, or a one-off product detail does
+not promote below 3 occurrences.
+
+# prompt-summary budget
+
+Keep `.ai/ai-prompt-summary.md` (Mode B) compact:
+
+- at most 100 lines **and** at most 6 KiB
+- concise, scannable bullets
+- one rule per bullet; no nested essays
+- point at the full standards files for evidence instead of copying them
+
+If a harvest would break the budget, merge or drop lower-value bullets before writing.
+
 # metrics and trends
 
-Maintain `ai-tooling/work/review-history/metrics/review-trends.md` with:
+Maintain the harvest-root metrics file with:
 
 - most common review findings
 - recurring architecture mistakes
@@ -172,21 +220,25 @@ Maintain `ai-tooling/work/review-history/metrics/review-trends.md` with:
 - repeated testing gaps
 - repeated documentation omissions
 
-Record each run snapshot in:
-
-- `ai-tooling/work/review-history/yyyy-mm-dd-pr123.md`
+Record each run snapshot in the harvest-root review-history location.
 
 # implementation prompt injection requirement
 
-Before any AI coding task generation:
+Before any AI coding task generation, including the first commit of a feature pull request
+and every later fix round:
 
-1. Load:
-   - `ai-tooling/docs/review/coding-standards.md`
-   - `ai-tooling/docs/review/architecture-rules.md`
-   - `ai-tooling/docs/review/review-lessons.md`
+1. Load the review contract from repository-root paths:
+   - `.ai/ai-prompt-summary.md` when it exists
+   - `.ai/coding-standards.md` and `.ai/architecture-rules.md` as needed
+   - otherwise `ai-tooling/docs/review/coding-standards.md`,
+     `ai-tooling/docs/review/architecture-rules.md` when present, and
+     `ai-tooling/docs/review/review-lessons.md`
 2. Inject relevant rules into the implementation prompt.
 3. Apply rules before generating code.
-4. Report in the task output: `Review lessons applied: X`.
+4. Report in the task output and the pull request body: `Review lessons applied: X`.
+
+Do not load `ai-tooling/core/docs/review/coding-standards.md` as a consuming repository's
+contract.
 
 # safety rules
 
@@ -203,3 +255,5 @@ Preserve only durable engineering knowledge with repository-wide reuse value.
 - A review finding should appear once.
 - A lesson should be learned once.
 - The same mistake should not appear repeatedly in future PRs.
+- Mode B stays inside the prompt-summary budget.
+- Harvest pull requests stay batched and do not re-enter automatic review loops.
