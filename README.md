@@ -363,7 +363,7 @@ before committing it.
 
 **Subsequent updates.** Once `ai-tooling/mcp-servers.json` already exists, `-Verify` fails closed and aborts the update if any adapter MCP config still references an undeclared server, or if a pinned server's tool hash has drifted.
 
-**Workaround / resolution.** Declare each legitimate server in `ai-tooling/mcp-servers.json` with its reviewed pin and tool definitions (`-Update` recomputes `toolsHash` from those records; it does not contact MCP servers or copy servers out of adapter config). Then, in Windows PowerShell:
+**Workaround / resolution.** Declare each legitimate server in `ai-tooling/mcp-servers.json` with its reviewed pin and tool definitions (`-Update` recomputes `toolsHash` from those records; it does not contact MCP servers or copy servers out of adapter config). Then, in PowerShell:
 
 ```powershell
 pwsh ./ai-tooling/scripts/check-mcp-tools.ps1 -Update
