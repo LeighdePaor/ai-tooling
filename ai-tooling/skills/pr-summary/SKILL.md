@@ -17,6 +17,8 @@ The style is punchy and reviewer-facing: a short dash-bullet list of what a revi
 - **Only include what matters to a reviewer.** Cut anything semi-irrelevant or self-evident from the diff. Do NOT list new file names or project structure changes, package layout, or line counts.
 - **Assume tests are done.** Never mention that unit/integration tests were added — that's assumed. Don't list test files.
 - **DO include cross-cutting fixes.** Behavioral fixes that ride along and touch other areas are worth a bullet — State the old value → new value and the blast radius.
+- **DO include `Review lessons applied:`.** Name the harvested rules the change followed, after reading `.ai/ai-prompt-summary.md` when that file exists.
+- **DO answer the revert question for new branches.** What fails if I revert the new branch?
 - **DO include server-side overrides / forced knobs.** Any input a caller might expect to control but which the backend silently forces to a fixed value, e.g. "X is always overridden to Y for this feature in the backend." These are exactly what a reviewer needs.
 - Provide well-formatted code blocks or samples where needed. Keep it readable.
 

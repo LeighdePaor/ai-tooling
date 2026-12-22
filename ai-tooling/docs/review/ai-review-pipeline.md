@@ -126,16 +126,25 @@ audits the run.
   state, URL), remediation commits of the reviewed PR, the final diff, and workflow run metadata.
   They are written to `ai-tooling/work/reviews/feedback-loop-input-pr<N>.md`; comment and review
   text is available through the linked threads and the diff, not copied into the bundle.
-- **Outputs:** the skill writes to its documented locations - `ai-tooling/docs/review/review-lessons.md`,
-  `coding-standards.md` or `architecture-rules.md` on promotion, and
-  `ai-tooling/work/review-history/` snapshots and metrics.
+- **Outputs:** the skill writes to its documented locations. In a consuming repository that
+  already has `.ai/`, that is `.ai/review-lessons.md`, `.ai/coding-standards.md` or
+  `.ai/architecture-rules.md` on promotion, `.ai/ai-prompt-summary.md`, and `.ai/` history.
+  In the tooling source repository the same files live under `ai-tooling/docs/review/` and
+  `ai-tooling/work/review-history/`.
 - **Prerequisites:** all routed reviewers passed, `ready-for-feedback-loop` was applied, and no
   blocking findings remain.
-- **Commit policy:** documentation changes are pushed to a `review-feedback/pr<N>-<run>` branch and
-  opened as a PR against the base branch for human review. Opening that PR with `github.token`
-  requires **Allow GitHub Actions to create and approve pull requests** (Settings -> Actions ->
-  General -> Workflow permissions); an organisation policy can also block it. Review history and
-  logs are uploaded as artifacts (they live under gitignored `work/`).
+- **Commit policy:** Mode A harvests are batched (weekly, or after about 10 merged
+  non-Dependabot pull requests). A standalone harvest pull request is skipped when the only
+  change is a source-count bump or a single one-occurrence candidate. Actionable documentation
+  changes are pushed to a `review-feedback/pr<N>-<run>` branch and opened as a PR against the
+  base branch for human review. Opening that PR with `github.token` requires **Allow GitHub
+  Actions to create and approve pull requests** (Settings -> Actions -> General -> Workflow
+  permissions); an organisation policy can also block it. Review history and logs are uploaded
+  as artifacts (they live under gitignored `work/`).
+- **Review exclusion:** pull requests that only change `.ai/**` are ignored by the automatic
+  review router so a harvest cannot start another bot review loop.
+- **Remediation contract:** the remediation prompt loads the same Mode B files as an initial
+  pull request. See [`templates/review-remediation.md`](../../templates/review-remediation.md).
 - **Audit:** the workflow log and step summary record start, completion, duration and state. The
   pipeline only fails on an `ACTIONABLE_ERROR:` reported by the skill.
 

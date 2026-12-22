@@ -8,6 +8,11 @@ read `ai-tooling/instructions.md` before performing repository work.
 
 That file is the index of every skill, agent and document in this repository.
 
+Before writing or changing code, including the first commit of a pull request
+and every later fix round: if `.ai/ai-prompt-summary.md` exists, read it, then
+read `.ai/coding-standards.md` and `.ai/architecture-rules.md` as needed.
+Include a `Review lessons applied:` line in the pull request body.
+
 Treat `ai-tooling/` as the source of truth. The hard safety rules below are
 generated from `ai-tooling/instructions.md`; do not edit them here.
 

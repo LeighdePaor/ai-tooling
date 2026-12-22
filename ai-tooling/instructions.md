@@ -71,7 +71,7 @@ If the check reports `UPDATE_CHECK: UPDATE_AVAILABLE`, ask the user once:
   unless asked.
 - **N** — continue without updating. Do not ask again this session.
 - If the check is skipped, unavailable, or this repository is not a vendored install, continue
-  without asking.
+  and do not ask again.
 
 Never auto-pull or auto-update.
 
@@ -146,6 +146,7 @@ Index with fuller summaries: [`docs/README.md`](docs/README.md).
 | [`reference/asset-access-matrix.md`](docs/reference/asset-access-matrix.md) | Generated capability flags for skills, agents, and MCP servers, including trifecta combinations that lack required human approval. |
 | [`review/review-lessons.md`](docs/review/review-lessons.md) | Deduplicated engineering lessons harvested from PR reviews, and the rule that prevents each recurring defect. |
 | [`review/coding-standards.md`](docs/review/coding-standards.md) | Review lessons promoted to coding standards after recurring three or more times. |
+| [`review/shared-async-primitives.md`](docs/review/shared-async-primitives.md) | How to turn repeat async deadline, 401-vs-5xx and stale-state rules into shared client or service primitives. |
 | [`review/review-rubric.md`](docs/review/review-rubric.md) | Shared focus, ignore and severity rubric applied by every AI review tool (CodeRabbit, Greptile, Gemini, Copilot Review). |
 | [`review/ai-review-pipeline.md`](docs/review/ai-review-pipeline.md) | How the GitHub Actions review pipeline routes PRs, blocks on findings, remediates, invokes the review-feedback-loop skill, and which labels, secrets and overrides it uses. |
 
@@ -153,8 +154,8 @@ Index with fuller summaries: [`docs/README.md`](docs/README.md).
 
 | Path | Holds |
 | --- | --- |
-| [`templates/`](templates/) | Reusable output shapes: [`plan.md`](templates/plan.md), [`pr-summary.md`](templates/pr-summary.md), [`deploy-rollback.md`](templates/deploy-rollback.md), [`handover.md`](templates/handover.md) and [`project-context.md`](templates/project-context.md) (used by `signoff`). |
-| `scripts/` | Setup, validation, external-skill sync, MCP hash checks, static scanning, and update automation. PowerShell 7+ (`pwsh`), cross-platform. Includes `check-no-secrets.ps1`, which setup installs as a git pre-commit hook, `sync-external-skills.ps1`, and `check-mcp-tools.ps1`. |
+| [`templates/`](templates/) | Reusable output shapes: [`plan.md`](templates/plan.md), [`pr-summary.md`](templates/pr-summary.md), [`review-contract.md`](templates/review-contract.md), [`review-remediation.md`](templates/review-remediation.md), [`deploy-rollback.md`](templates/deploy-rollback.md), [`handover.md`](templates/handover.md) and [`project-context.md`](templates/project-context.md) (used by `signoff`). |
+| `scripts/` | Setup, validation, external-skill sync, MCP hash checks, static scanning, repository contract checks, and update automation. PowerShell 7+ (`pwsh`), cross-platform. Includes `check-no-secrets.ps1`, which setup installs as a git pre-commit hook, `sync-external-skills.ps1`, `check-mcp-tools.ps1`, and `check-repo-contracts.ps1`. |
 | [`skills-external/`](skills-external/README.md) | Curated third-party skills, isolated from first-party `skills/`. |
 | [`external-skills.json`](external-skills.json) | SHA-pinned allowlist and license/risk policy for `skills-external/`. |
 | [`mcp-servers.json`](mcp-servers.json) | Pinned MCP server inventory and SHA-256 hashes of canonicalized tool names, descriptions, and input schemas. |
@@ -232,10 +233,23 @@ Index with fuller summaries: [`docs/README.md`](docs/README.md).
 - Apply [`docs/review/review-rubric.md`](docs/review/review-rubric.md) when reviewing or
   triaging review comments from CodeRabbit, Greptile, Gemini or Copilot Review: report only its
   focus areas, suppress its ignore list, and block on critical and high findings.
-- Apply [`docs/review/coding-standards.md`](docs/review/coding-standards.md) to
-  behaviour-changing work, and use
-  [`skills/review-feedback-loop/SKILL.md`](skills/review-feedback-loop/SKILL.md) to harvest
-  new lessons when the same finding recurs.
+- Before writing or reviewing behaviour-changing work — including the first
+  commit of a feature pull request and every later fix round — load the
+  harvested review contract using repository-root paths. Follow
+  [`templates/review-contract.md`](templates/review-contract.md):
+  if `.ai/ai-prompt-summary.md` exists, read it first, then
+  `.ai/coding-standards.md` and `.ai/architecture-rules.md` as needed.
+  If those `.ai/` files are absent, apply
+  [`docs/review/coding-standards.md`](docs/review/coding-standards.md) and
+  [`docs/review/review-lessons.md`](docs/review/review-lessons.md).
+  Do not treat `ai-tooling/core/docs/review/` as a consuming repository's
+  standards. Include a `Review lessons applied:` line in the pull request body.
+- Use [`skills/review-feedback-loop/SKILL.md`](skills/review-feedback-loop/SKILL.md)
+  to harvest new lessons when the same finding recurs.
+- When a repeat async deadline, denied-versus-unavailable, or stale-state rule
+  keeps coming back, follow
+  [`docs/review/shared-async-primitives.md`](docs/review/shared-async-primitives.md)
+  and put the invariant in a shared helper in the consuming repository's stack.
 - If tests cannot run, say so and why.
 - Log significant rounds in
   `work/logs/agents-build-log-YYYY-MM-DD.md`.

@@ -294,6 +294,8 @@ $requiredFiles = @(
     'ai-tooling/scripts/check-mcp-tools.ps1',
     'ai-tooling/scripts/static-security-scan.ps1',
     'ai-tooling/scripts/capability-controls.ps1',
+    'ai-tooling/scripts/check-repo-contracts.ps1',
+    'ai-tooling/scripts/test-check-repo-contracts.ps1',
 
     # Shared extract/sync helpers for generated hard safety rules
     'ai-tooling/scripts/hard-safety-rules.ps1'
@@ -1672,6 +1674,23 @@ foreach ($relative in $reviewWorkflows) {
     }
     else {
         Fail "$relative does not check vars.AI_REVIEW_ENABLED != 'false' or `"false`""
+    }
+}
+
+# ---------------------------------------------------------------------------
+# Repository contract checks
+# ---------------------------------------------------------------------------
+
+$contractCheck = Join-Path -Path $PSScriptRoot -ChildPath 'check-repo-contracts.ps1'
+
+if (Test-Path -LiteralPath $contractCheck -PathType Leaf) {
+    & pwsh -NoLogo -NoProfile -NonInteractive -File $contractCheck -Root $Root | Out-Host
+
+    if ($LASTEXITCODE -eq 0) {
+        Pass 'repository contract checks'
+    }
+    else {
+        Fail 'repository contract checks failed'
     }
 }
 

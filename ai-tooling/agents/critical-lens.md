@@ -32,8 +32,10 @@ this order:
    is the branch the change will merge into (usually the default branch); ask for it in **Open
    questions** if it is not given and cannot be inferred.
 3. **Project context**: `ai-tooling/work/handover/project-context.md` if it exists, the project's
-   instructions (`ai-tooling/instructions.md` and any local `AGENTS.md`/`CLAUDE.md`), and the
-   `ai-tooling/docs/reference/` documents relevant to the files changed.
+   instructions (`ai-tooling/instructions.md` or `ai-tooling/core/instructions.md`, plus
+   `ai-tooling/local/instructions.md` and any local `AGENTS.md`/`CLAUDE.md`), the harvested
+   review contract (`.ai/ai-prompt-summary.md` first when it exists, otherwise
+   `ai-tooling/docs/review/`), and the reference documents relevant to the files changed.
 4. An **API contract** (OpenAPI, protobuf, GraphQL schema, JSON Schema) if the change touches one.
 5. The changed source and tests themselves, and the closest existing code they should mirror.
 
@@ -52,8 +54,8 @@ if this change makes it worse or depends on it, and label it as pre-existing.
 
 **A. Acceptance criteria.** Every acceptance criterion in the plan is implemented *and* has a test
 that would fail without it. A test that cannot fail, has no assertion, or asserts something weaker
-than the criterion is a finding. Anything the plan put out of scope that the change does anyway is
-a scope finding.
+than the criterion is a finding. For each new branch, ask: what fails if I revert the new branch?
+Anything the plan put out of scope that the change does anyway is a scope finding.
 
 **B. Correctness and edge cases.** Empty, null, malformed and boundary inputs; ties and ordering;
 error responses and their shapes; timeouts and retries; stale or out-of-order async responses;

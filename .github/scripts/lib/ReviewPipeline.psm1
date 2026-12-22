@@ -589,6 +589,100 @@ function Invoke-AgentCommit {
     return $true
 }
 
+function Get-ReviewHarvestRoot {
+    if (Test-Path -LiteralPath '.ai' -PathType Container) {
+        return '.ai'
+    }
+
+    return 'ai-tooling/docs/review'
+}
+
+function Get-ReviewContractFiles {
+    $files = New-Object System.Collections.Generic.List[string]
+
+    if (Test-Path -LiteralPath '.ai/ai-prompt-summary.md' -PathType Leaf) {
+        $files.Add('.ai/ai-prompt-summary.md')
+    }
+
+    if (Test-Path -LiteralPath '.ai' -PathType Container) {
+        foreach ($name in @('coding-standards.md', 'architecture-rules.md', 'review-lessons.md')) {
+            $path = ".ai/$name"
+            if (Test-Path -LiteralPath $path -PathType Leaf) {
+                $files.Add($path)
+            }
+        }
+    }
+    else {
+        foreach ($path in @(
+                'ai-tooling/docs/review/coding-standards.md',
+                'ai-tooling/docs/review/architecture-rules.md',
+                'ai-tooling/docs/review/review-lessons.md'
+            )) {
+            if (Test-Path -LiteralPath $path -PathType Leaf) {
+                $files.Add($path)
+            }
+        }
+    }
+
+    foreach ($rubric in @(
+            'ai-tooling/docs/review/review-rubric.md',
+            'ai-tooling/core/docs/review/review-rubric.md'
+        )) {
+        if (Test-Path -LiteralPath $rubric -PathType Leaf) {
+            $files.Add($rubric)
+            break
+        }
+    }
+
+    return @($files)
+}
+
+function Test-ReviewHarvestPatchIsActionable {
+    param(
+        [Parameter(Mandatory)]
+        [AllowEmptyString()]
+        [string]$Patch
+    )
+
+    if ([string]::IsNullOrWhiteSpace($Patch)) {
+        return $false
+    }
+
+    $changed = @(
+        $Patch -split '\r?\n' |
+            Where-Object { $_ -match '^[+-]' -and $_ -notmatch '^(?:\+\+\+|---)' }
+    )
+
+    if ($changed.Count -eq 0) {
+        return $false
+    }
+
+    $nonCount = @(
+        $changed | Where-Object { $_ -notmatch '^[+-]\s*Source Count:' -and $_ -notmatch '^[+-]\s*$' }
+    )
+
+    if ($nonCount.Count -eq 0) {
+        return $false
+    }
+
+    $touchesPromotion = $Patch -match '(?m)^(?:\+\+\+|---) [ab]/.+(?:coding-standards|architecture-rules|ai-prompt-summary)\.md'
+    if ($touchesPromotion) {
+        return $true
+    }
+
+    $addedCounts = @(
+        $changed | Where-Object { $_ -match '^\+\s*Source Count:\s*(\d+)' } | ForEach-Object {
+            if ($_ -match 'Source Count:\s*(\d+)') { [int]$Matches[1] }
+        }
+    )
+
+    if ($addedCounts.Count -gt 0 -and (@($addedCounts | Where-Object { $_ -ge 2 }).Count -eq 0)) {
+        return $false
+    }
+
+    return $true
+}
+
 # ---------------------------------------------------------------------------
 # Remediation
 # ---------------------------------------------------------------------------
@@ -615,11 +709,7 @@ function Invoke-Remediation {
     New-Item -ItemType Directory -Force -Path $directory | Out-Null
     $promptPath = Join-Path $directory "remediation-pr$Pr-$Reviewer-attempt$Attempt.md"
 
-    $standards = @(
-        'ai-tooling/docs/review/review-rubric.md',
-        'ai-tooling/docs/review/coding-standards.md',
-        'ai-tooling/docs/review/review-lessons.md'
-    ) | Where-Object { Test-Path -LiteralPath $_ } | ForEach-Object { "- ``$_``" }
+    $standards = @(Get-ReviewContractFiles) | ForEach-Object { "- ``$_``" }
 
     $findingBlocks = @()
     foreach ($finding in @($Evaluation.Findings)) {
@@ -653,7 +743,9 @@ $($Evaluation.ReviewBody)
 
 Fix the blocking $Reviewer review findings on pull request #$Pr (attempt $Attempt of $MaxAttempts).
 
-Read these repository standards before changing code:
+Read these repository standards before changing code. Apply them on this
+fix round the same way they apply to an initial pull request. Include a
+``Review lessons applied:`` line if you update the pull request body.
 
 $($standards -join "`n")
 
@@ -779,12 +871,12 @@ Inputs gathered by the workflow:
 - Final approved diff: ``$diffPath``
 - PR #$Pr "``$($info.title)``" ($($info.headRefName) -> $($info.baseRefName)), head $($info.headRefOid), run $runUrl
 
-Write outputs to the skill's documented locations:
+Write outputs to the skill's documented locations. Harvest root: ``$(Get-ReviewHarvestRoot)``.
 
-- ``ai-tooling/docs/review/review-lessons.md``
-- ``ai-tooling/docs/review/coding-standards.md`` (only on promotion, 3+ occurrences)
-- ``ai-tooling/docs/review/architecture-rules.md`` (only on promotion, 3+ occurrences)
-- ``ai-tooling/work/review-history/`` snapshot and ``.../metrics/review-trends.md``
+- Keep ``.ai/ai-prompt-summary.md`` at or under 100 lines and 6 KiB when that file is in use.
+- Promote to coding or architecture rules at 3+ independent occurrences, or below that only
+  for a genuinely cross-cutting security or architecture rule.
+- Do not open work that exists only to bump a source count or record a single 1-PR candidate.
 
 Rules:
 
@@ -835,9 +927,13 @@ Rules:
     }
 
     if ($CommitResults -and $result.ExitCode -eq 0) {
-        & git add -N ai-tooling/docs/review 2>$null
-        $patch = (@(& git diff -- ai-tooling/docs/review) -join "`n")
-        if (-not [string]::IsNullOrWhiteSpace($patch)) {
+        $harvestRoot = Get-ReviewHarvestRoot
+        & git add -N $harvestRoot 2>$null
+        $patch = (@(& git diff -- $harvestRoot) -join "`n")
+        if (-not (Test-ReviewHarvestPatchIsActionable -Patch $patch)) {
+            Write-Host 'review-feedback-loop skipped a harvest pull request: count-only bump, empty diff, or a single 1-PR candidate.'
+        }
+        elseif (-not [string]::IsNullOrWhiteSpace($patch)) {
             $patchPath = Join-Path $env:RUNNER_TEMP 'review-lessons.patch'
             $patch | Out-File -FilePath $patchPath -Encoding utf8
             $target = "review-feedback/pr$Pr-$($env:GITHUB_RUN_ID)"
@@ -848,7 +944,7 @@ Rules:
             & git checkout -f -B $target "origin/$($info.baseRefName)" | Out-Host
             & git apply --whitespace=nowarn $patchPath
             if ($LASTEXITCODE -eq 0) {
-                & git add ai-tooling/docs/review
+                & git add $harvestRoot
                 & git commit -m "docs(review): harvest lessons from PR #$Pr`n`nCo-authored-by: Copilot <223556219+Copilot@users.noreply.github.com>" | Out-Host
                 if ($LASTEXITCODE -ne 0) { throw "git commit failed for $target" }
                 & git push origin $target | Out-Host

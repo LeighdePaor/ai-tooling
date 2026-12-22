@@ -7,6 +7,11 @@ Windsurf has no file-import mechanism, so this rule is a directive rather than
 a transclusion — unlike the Claude, Copilot and Gemini adapters, it depends on
 the agent choosing to open the file.
 
+Before writing or changing code, including the first commit of a pull request
+and every later fix round: if `.ai/ai-prompt-summary.md` exists, read it, then
+read `.ai/coding-standards.md` and `.ai/architecture-rules.md` as needed.
+Include a `Review lessons applied:` line in the pull request body.
+
 Treat `ai-tooling/` as the source of truth. The hard safety rules below are
 generated from `ai-tooling/instructions.md`; do not edit them here.
 
