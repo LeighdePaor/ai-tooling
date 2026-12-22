@@ -171,7 +171,12 @@ function ConvertFrom-AiToolingScanEscapes {
         '\\u([0-9A-Fa-f]{4})',
         {
             param($Match)
-            [string][char][Convert]::ToInt32($Match.Groups[1].Value, 16)
+            try {
+                [string][char][Convert]::ToInt32($Match.Groups[1].Value, 16)
+            }
+            catch {
+                $Match.Value
+            }
         }
     )
     $value = [regex]::Replace(
@@ -179,7 +184,13 @@ function ConvertFrom-AiToolingScanEscapes {
         '\\U([0-9A-Fa-f]{8})',
         {
             param($Match)
-            [char]::ConvertFromUtf32([Convert]::ToInt32($Match.Groups[1].Value, 16))
+            try {
+                $code = [Convert]::ToInt32($Match.Groups[1].Value, 16)
+                [char]::ConvertFromUtf32($code)
+            }
+            catch {
+                $Match.Value
+            }
         }
     )
     $value = [regex]::Replace(
@@ -187,7 +198,13 @@ function ConvertFrom-AiToolingScanEscapes {
         '&#x([0-9A-Fa-f]+);',
         {
             param($Match)
-            [char]::ConvertFromUtf32([Convert]::ToInt32($Match.Groups[1].Value, 16))
+            try {
+                $code = [Convert]::ToInt32($Match.Groups[1].Value, 16)
+                [char]::ConvertFromUtf32($code)
+            }
+            catch {
+                $Match.Value
+            }
         }
     )
     $value = [regex]::Replace(
@@ -195,7 +212,13 @@ function ConvertFrom-AiToolingScanEscapes {
         '&#([0-9]+);',
         {
             param($Match)
-            [char]::ConvertFromUtf32([Convert]::ToInt32($Match.Groups[1].Value, 10))
+            try {
+                $code = [Convert]::ToInt32($Match.Groups[1].Value, 10)
+                [char]::ConvertFromUtf32($code)
+            }
+            catch {
+                $Match.Value
+            }
         }
     )
 
@@ -232,7 +255,7 @@ function Get-AiToolingYamlFrontMatterParts {
     }
 
     $block = $Matches[1]
-    if ($Matches.Count -ge 3 -and $null -ne $Matches[2]) {
+    if (3 -le $Matches.Count -and $null -ne $Matches[2]) {
         $body = [string]$Matches[2]
     }
     else {
@@ -242,7 +265,7 @@ function Get-AiToolingYamlFrontMatterParts {
     $lines = @($block -split '\n')
     $index = 0
 
-    while ($index -lt $lines.Count) {
+    while ($lines.Count -gt $index) {
         $line = $lines[$index]
 
         if ($line -match '^([A-Za-z0-9_.-]+):\s*(.*)$') {
@@ -254,7 +277,7 @@ function Get-AiToolingYamlFrontMatterParts {
                 $collected = New-Object System.Collections.Generic.List[string]
                 $index++
 
-                while ($index -lt $lines.Count -and ($lines[$index] -match '^[ \t]+' -or [string]::IsNullOrWhiteSpace($lines[$index]))) {
+                while ($lines.Count -gt $index -and ($lines[$index] -match '^[ \t]+' -or [string]::IsNullOrWhiteSpace($lines[$index]))) {
                     $collected.Add(($lines[$index] -replace '^[ \t]+', ''))
                     $index++
                 }
@@ -267,8 +290,8 @@ function Get-AiToolingYamlFrontMatterParts {
 
             $value = $value.Trim()
             if (
-                ($value.StartsWith('"') -and $value.EndsWith('"') -and $value.Length -ge 2) -or
-                ($value.StartsWith("'") -and $value.EndsWith("'") -and $value.Length -ge 2)
+                ($value.StartsWith('"') -and $value.EndsWith('"') -and 2 -le $value.Length) -or
+                ($value.StartsWith("'") -and $value.EndsWith("'") -and 2 -le $value.Length)
             ) {
                 $value = $value.Substring(1, $value.Length - 2)
             }
@@ -378,7 +401,7 @@ function Get-AiToolingSkillDocumentFindings {
         $extension = [System.IO.Path]::GetExtension($FilePath).ToLowerInvariant()
     }
 
-    if ($extension -eq '.json') {
+    if ('.json' -eq $extension) {
         try {
             $parsed = $normalized | ConvertFrom-Json
         }
@@ -424,7 +447,7 @@ function Get-AiToolingSkillDocumentFindings {
 
     $decodedWhole = ConvertFrom-AiToolingScanEscapes -Text $normalized
 
-    if ($decodedWhole -cne $normalized) {
+    if ($normalized -cne $decodedWhole) {
         foreach ($finding in @(Get-AiToolingStaticScanFindingsFromText -Content $decodedWhole -Label $Label)) {
             $findings.Add($finding)
         }
@@ -495,7 +518,7 @@ function Get-AiToolingStaticScanFindingsFromFile {
     $extension = [System.IO.Path]::GetExtension($FilePath).ToLowerInvariant()
     $scanSkillDocument = (Test-AiToolingSkillDocumentName -FilePath $FilePath) -or
         $hasFrontMatter -or
-        ($extension -eq '.json' -and $normalized -match '"description"\s*:')
+        ('.json' -eq $extension -and $normalized -match '"description"\s*:')
 
     if ($scanSkillDocument) {
         $findings += @(Get-AiToolingSkillDocumentFindings -Content $content -Label $Label -FilePath $FilePath)

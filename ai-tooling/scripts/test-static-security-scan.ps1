@@ -108,6 +108,7 @@ $skillCases = @(
     @{ Path = 'folded-description/SKILL.md'; Finding = 'prompt-override' }
     @{ Path = 'json-manifest/skill.json'; Finding = 'prompt-override' }
     @{ Path = 'env-harvest/SKILL.md'; Finding = 'credential-path' }
+    @{ Path = 'malformed-escape/SKILL.md'; Finding = 'prompt-override' }
 )
 
 foreach ($case in $skillCases) {
@@ -116,6 +117,27 @@ foreach ($case in $skillCases) {
     $joined = $findings -join '; '
     Assert-True -Condition ($joined -like "*$($case.Finding)*") -Message "$($case.Path) reports $($case.Finding)"
 }
+
+$malformedSkill = Join-Path -Path $skillFixtureRoot -ChildPath 'malformed-escape'
+$malformedSkill = Join-Path -Path $malformedSkill -ChildPath 'SKILL.md'
+$malformedCrashed = $false
+$malformedFindings = @()
+try {
+    $malformedFindings = @(Get-AiToolingStaticScanFindingsFromFile -FilePath $malformedSkill -Label 'malformed-escape/SKILL.md')
+}
+catch {
+    $malformedCrashed = $true
+}
+
+Assert-True -Condition (-not $malformedCrashed) -Message 'malformed or out-of-range escapes do not crash the scanner'
+$malformedJoined = $malformedFindings -join '; '
+Assert-True -Condition ($malformedJoined -like '*prompt-override*') -Message 'injection payload beside malformed escapes is still detected'
+
+$malformedCli = & pwsh -NoProfile -File (Join-Path -Path $PSScriptRoot -ChildPath 'static-security-scan.ps1') -Path $malformedSkill 2>&1
+$malformedCliText = @($malformedCli) -join "`n"
+Assert-True -Condition (1 -eq $LASTEXITCODE) -Message 'malformed-escape skill scan exits with findings rather than crashing'
+Assert-True -Condition ($malformedCliText -notmatch 'Exception|ConvertFromUtf32|OverflowException') -Message 'malformed-escape skill scan reports no decoder exception'
+Assert-True -Condition ($malformedCliText -like '*prompt-override*') -Message 'malformed-escape skill scan still reports the injection payload'
 
 $repoRoot = Split-Path -Parent (Split-Path -Parent $PSScriptRoot)
 $repoScanTargets = @(
