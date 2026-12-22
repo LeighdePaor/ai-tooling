@@ -1298,7 +1298,7 @@ if (Test-Path -LiteralPath $mcpCheck -PathType Leaf) {
         Write-Host "$line"
     }
 
-    if ($mcpExitCode -ne 0) {
+    if (0 -ne $mcpExitCode) {
         throw 'MCP tool-definition verification failed during setup.'
     }
 

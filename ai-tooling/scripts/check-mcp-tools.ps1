@@ -469,7 +469,7 @@ function Format-AiToolingAdapterMcpConfigPaths {
         }
     }
 
-    if ($unique.Count -eq 0) {
+    if (0 -eq $unique.Count) {
         return 'adapter MCP config'
     }
 
@@ -623,7 +623,7 @@ if ($errors -gt 0) {
     exit 1
 }
 
-if ($warnings -gt 0) {
+if (0 -lt $warnings) {
     Write-Host "MCP tool verification PASSED with $warnings warning(s)."
     exit 0
 }

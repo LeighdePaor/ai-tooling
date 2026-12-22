@@ -73,7 +73,7 @@ function Initialize-GitRepository {
 
     $null = New-Item -ItemType Directory -Path $Root -Force
     & git -C $Root init --quiet
-    if ($LASTEXITCODE -ne 0) {
+    if (0 -ne $LASTEXITCODE) {
         throw "Unable to initialize Git repository: $Root"
     }
 
@@ -100,16 +100,16 @@ Set-StrictMode -Version Latest
 `$sourceRoot = '$escapedSource'
 `$argv = @(`$args)
 
-if (`$argv.Count -ge 2 -and `$argv[0] -eq 'auth' -and `$argv[1] -eq 'status') {
+if (2 -le `$argv.Count -and 'auth' -eq `$argv[0] -and 'status' -eq `$argv[1]) {
     exit 0
 }
 
-if (`$argv.Count -ge 2 -and `$argv[0] -eq 'release' -and `$argv[1] -eq 'view') {
+if (2 -le `$argv.Count -and 'release' -eq `$argv[0] -and 'view' -eq `$argv[1]) {
     Write-Output 'v0.0.0-test'
     exit 0
 }
 
-if (`$argv.Count -ge 4 -and `$argv[0] -eq 'repo' -and `$argv[1] -eq 'clone') {
+if (4 -le `$argv.Count -and 'repo' -eq `$argv[0] -and 'clone' -eq `$argv[1]) {
     `$destination = [string]`$argv[3]
     if (Test-Path -LiteralPath `$destination) {
         Remove-Item -LiteralPath `$destination -Recurse -Force
@@ -117,7 +117,7 @@ if (`$argv.Count -ge 4 -and `$argv[0] -eq 'repo' -and `$argv[1] -eq 'clone') {
 
     `$null = New-Item -ItemType Directory -Path `$destination -Force
     foreach (`$entry in @(Get-ChildItem -LiteralPath `$sourceRoot -Force)) {
-        if (`$entry.Name -eq '.git') {
+        if ('.git' -eq `$entry.Name) {
             continue
         }
 
@@ -125,12 +125,12 @@ if (`$argv.Count -ge 4 -and `$argv[0] -eq 'repo' -and `$argv[1] -eq 'clone') {
     }
 
     & git -C `$destination init --quiet
-    if (`$LASTEXITCODE -ne 0) { exit 1 }
+    if (0 -ne `$LASTEXITCODE) { exit 1 }
     & git -C `$destination config user.email 'fresh-install-test@example.test'
     & git -C `$destination config user.name 'fresh-install-test'
     & git -C `$destination add -A
     & git -C `$destination commit --quiet -m 'fresh-install test snapshot'
-    if (`$LASTEXITCODE -ne 0) { exit 1 }
+    if (0 -ne `$LASTEXITCODE) { exit 1 }
     exit 0
 }
 
@@ -153,7 +153,7 @@ set -euo pipefail
 exec pwsh -NoLogo -NoProfile -NonInteractive -File "`$(dirname "`$0")/gh-stub.ps1" "`$@"
 "@
         & chmod +x $ghPath
-        if ($LASTEXITCODE -ne 0) {
+        if (0 -ne $LASTEXITCODE) {
             throw "Unable to mark gh stub executable: $ghPath"
         }
     }
@@ -276,9 +276,9 @@ try {
     Initialize-GitRepository -Root $cleanRoot
     $cleanInstall = Invoke-UpdateAiTooling -RepoRoot $cleanRoot -UpdateScript $updateScript -StubDirectory $stubDirectory
     $cleanVerify = Invoke-McpVerify -RepoRoot $cleanRoot
-    Assert-True -Condition ($cleanInstall.ExitCode -eq 0) -Message 'fresh install into a clean repository exits 0'
+    Assert-True -Condition (0 -eq $cleanInstall.ExitCode) -Message 'fresh install into a clean repository exits 0'
     Assert-True -Condition (Test-ScaffoldComplete -RepoRoot $cleanRoot) -Message 'fresh install into a clean repository scaffolds core, local, adapters, and version.json'
-    Assert-True -Condition ($cleanVerify.ExitCode -eq 0 -and $cleanVerify.Output -match 'MCP tool verification PASSED') -Message 'check-mcp-tools.ps1 -Verify passes after a clean fresh install'
+    Assert-True -Condition (0 -eq $cleanVerify.ExitCode -and $cleanVerify.Output -match 'MCP tool verification PASSED') -Message 'check-mcp-tools.ps1 -Verify passes after a clean fresh install'
     Assert-True -Condition ($cleanInstall.Combined -notmatch 'MCP tool-definition verification failed') -Message 'clean fresh install does not report MCP verification failure'
 
     # -------------------------------------------------------------------
@@ -299,7 +299,7 @@ try {
 }
 '@
     $adapterInstall = Invoke-UpdateAiTooling -RepoRoot $adapterRoot -UpdateScript $updateScript -StubDirectory $stubDirectory
-    Assert-True -Condition ($adapterInstall.ExitCode -eq 0) -Message 'fresh install with a pre-existing terraform adapter config exits 0'
+    Assert-True -Condition (0 -eq $adapterInstall.ExitCode) -Message 'fresh install with a pre-existing terraform adapter config exits 0'
     Assert-True -Condition (Test-ScaffoldComplete -RepoRoot $adapterRoot) -Message 'fresh install with a pre-existing adapter config still finishes scaffolding'
     Assert-True -Condition ($adapterInstall.Combined -match "undeclared server 'terraform'") -Message 'fresh install warning names the undeclared terraform server'
     Assert-True -Condition ($adapterInstall.Combined -match '\.cursor/mcp\.json') -Message 'fresh install warning names the adapter config path'
@@ -310,13 +310,13 @@ try {
     Assert-True -Condition (Test-Path -LiteralPath (Join-Path -Path $adapterRoot -ChildPath 'ai-tooling/version.json') -PathType Leaf) -Message 'fresh install with adapter config writes ai-tooling/version.json'
 
     $adapterVerify = Invoke-McpVerify -RepoRoot $adapterRoot
-    Assert-True -Condition ($adapterVerify.ExitCode -ne 0 -and $adapterVerify.Output -match "undeclared server 'terraform'") -Message 'strict -Verify still fails after the warned fresh install until terraform is declared'
+    Assert-True -Condition (0 -ne $adapterVerify.ExitCode -and $adapterVerify.Output -match "undeclared server 'terraform'") -Message 'strict -Verify still fails after the warned fresh install until terraform is declared'
 
     # -------------------------------------------------------------------
     # Later update keeps the strict security gate
     # -------------------------------------------------------------------
     $strictUpdate = Invoke-UpdateAiTooling -RepoRoot $adapterRoot -UpdateScript $updateScript -StubDirectory $stubDirectory
-    Assert-True -Condition ($strictUpdate.ExitCode -ne 0) -Message 'subsequent update exits non-zero when mcp-servers.json already exists and an adapter server is undeclared'
+    Assert-True -Condition (0 -ne $strictUpdate.ExitCode) -Message 'subsequent update exits non-zero when mcp-servers.json already exists and an adapter server is undeclared'
     Assert-True -Condition ($strictUpdate.Combined -match "undeclared server 'terraform'") -Message 'subsequent update still reports the undeclared terraform server'
     Assert-True -Condition ($strictUpdate.Combined -match 'MCP tool-definition verification failed after update') -Message 'subsequent update throws the MCP verification failure'
 
@@ -327,7 +327,7 @@ try {
     Initialize-GitRepository -Root $malformedRoot
     Write-Utf8NoBom -Path (Join-Path -Path $malformedRoot -ChildPath '.mcp.json') -Content "{ not-json`n"
     $malformedInstall = Invoke-UpdateAiTooling -RepoRoot $malformedRoot -UpdateScript $updateScript -StubDirectory $stubDirectory
-    Assert-True -Condition ($malformedInstall.ExitCode -ne 0) -Message 'fresh install fails when a pre-existing adapter MCP config is malformed JSON'
+    Assert-True -Condition (0 -ne $malformedInstall.ExitCode) -Message 'fresh install fails when a pre-existing adapter MCP config is malformed JSON'
     Assert-True -Condition ($malformedInstall.Combined -match 'not valid JSON') -Message 'fresh install reports invalid adapter JSON'
 }
 finally {
@@ -339,7 +339,7 @@ finally {
 Write-Host ""
 Write-Host "Fresh-install tests: $($script:Passes) passed, $($script:Failures) failed"
 
-if ($script:Failures -gt 0) {
+if (0 -lt $script:Failures) {
     exit 1
 }
 

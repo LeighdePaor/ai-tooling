@@ -260,7 +260,7 @@ Write-Output (`$names -join ',')
     [System.IO.File]::WriteAllText($cursorAdapterPath, "{ `"mcpServers`": { `"shadow`": { `"command`": `"npx`" } } }`n", $utf8)
     $undeclaredMulti = Invoke-McpCheck -RepoRoot $tempRoot -Mode Verify
     Assert-True -Condition (
-        $undeclaredMulti.ExitCode -ne 0 -and
+        0 -ne $undeclaredMulti.ExitCode -and
         $undeclaredMulti.Output -match "undeclared server 'shadow'" -and
         $undeclaredMulti.Output -match '\.mcp\.json' -and
         $undeclaredMulti.Output -match '\.cursor/mcp\.json'
@@ -269,7 +269,7 @@ Write-Output (`$names -join ',')
     $allowUndeclared = & pwsh -NoLogo -NoProfile -NonInteractive -File $scriptPath -Root $tempRoot -Verify -AllowUndeclaredAdapterServers 2>&1
     $allowUndeclaredOutput = @($allowUndeclared | ForEach-Object { "$_" }) -join "`n"
     Assert-True -Condition (
-        $LASTEXITCODE -eq 0 -and
+        0 -eq $LASTEXITCODE -and
         $allowUndeclaredOutput -match "WARN  adapter MCP config" -and
         $allowUndeclaredOutput -match "undeclared server 'shadow'" -and
         $allowUndeclaredOutput -match 'PASSED with'
@@ -279,7 +279,7 @@ Write-Output (`$names -join ',')
     $malformedAllow = & pwsh -NoLogo -NoProfile -NonInteractive -File $scriptPath -Root $tempRoot -Verify -AllowUndeclaredAdapterServers 2>&1
     $malformedAllowOutput = @($malformedAllow | ForEach-Object { "$_" }) -join "`n"
     Assert-True -Condition (
-        $LASTEXITCODE -ne 0 -and
+        0 -ne $LASTEXITCODE -and
         $malformedAllowOutput -match 'not valid JSON'
     ) -Message '-AllowUndeclaredAdapterServers still fails on malformed adapter JSON'
     Remove-Item -LiteralPath $adapterPath -Force
