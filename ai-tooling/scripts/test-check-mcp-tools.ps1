@@ -393,6 +393,26 @@ Write-Output ('MIGRATED=' + `$migrated)
         $arraySchemaVerify.Output -match 'Unsupported or missing mcp-servers schemaVersion\.' -and
         (Test-NoStrictModeCrash -Output $arraySchemaVerify.Output)
     ) -Message '-Verify rejects malformed schemaVersion [1] array input'
+
+    $hashProbe = & pwsh -NoLogo -NoProfile -NonInteractive -Command @"
+Set-StrictMode -Version Latest
+. '$scriptPath'
+`$schema = [pscustomobject]@{ type = 'object'; properties = [pscustomobject]@{ Id = [pscustomobject]@{ type = 'string' }; name = [pscustomobject]@{ type = 'number' } } }
+`$tools = @(
+  [pscustomobject]@{ name = 'Lookup'; description = 'B'; inputSchema = `$schema },
+  [pscustomobject]@{ name = 'alpha'; description = 'A'; inputSchema = [pscustomobject]@{ type = 'object' } }
+)
+Write-Output ('HASH=' + (Get-AiToolingMcpToolsHash -Tools `$tools))
+Write-Output ('CANONICAL=' + (ConvertTo-AiToolingCanonicalJsonValue -Value `$schema))
+`$names = New-Object 'System.Collections.Generic.HashSet[string]' ([System.StringComparer]::OrdinalIgnoreCase)
+[void]`$names.Add('Docs')
+[void]`$names.Add('alpha')
+Write-Output ('NAMES=' + ((@(Sort-AiToolingDeterministic -InputObject @(`$names))) -join ','))
+"@
+    $hashProbeText = @($hashProbe | ForEach-Object { "$_" }) -join "`n"
+    Assert-True -Condition ($hashProbeText -match 'HASH=cb0cd1f3129d70d98562c158179aa307399889dba6503928352efdc5ab45ce13') -Message 'MCP toolsHash stays identical for mixed-case tool names and schema keys'
+    Assert-True -Condition ($hashProbeText -match 'CANONICAL=\{"properties":\{"Id":\{"type":"string"\},"name":\{"type":"number"\}\},"type":"object"\}') -Message 'canonical JSON keeps invariant ignore-case property order'
+    Assert-True -Condition ($hashProbeText -match 'NAMES=alpha,Docs') -Message 'adapter MCP server names sort with invariant ignore-case order'
 }
 finally {
     if (Test-Path -LiteralPath $tempRoot) {

@@ -75,6 +75,14 @@ param(
 Set-StrictMode -Version Latest
 $ErrorActionPreference = 'Stop'
 
+$deterministicSortHelper = Join-Path -Path $PSScriptRoot -ChildPath 'deterministic-sort.ps1'
+
+if (-not (Test-Path -LiteralPath $deterministicSortHelper -PathType Leaf)) {
+    throw "Required helper script is missing: $deterministicSortHelper"
+}
+
+. $deterministicSortHelper
+
 $staticScanHelper = Join-Path -Path $PSScriptRoot -ChildPath 'static-security-scan.ps1'
 
 if (-not (Test-Path -LiteralPath $staticScanHelper -PathType Leaf)) {
@@ -322,11 +330,12 @@ function Get-TreeSha256 {
     }
 
     $files = @(
-        Get-ChildItem -LiteralPath $Directory -File -Force -Recurse |
-            Where-Object { $_.Name -notin @('.DS_Store', 'Thumbs.db') } |
-            Sort-Object -Culture 'Invariant' {
-                Get-RelativePosixPath -FromDirectory $Directory -ToPath $_.FullName
-            }
+        Sort-AiToolingDeterministic -InputObject @(
+            Get-ChildItem -LiteralPath $Directory -File -Force -Recurse |
+                Where-Object { $_.Name -notin @('.DS_Store', 'Thumbs.db') }
+        ) -Key {
+            Get-RelativePosixPath -FromDirectory $Directory -ToPath $_.FullName
+        }
     )
 
     $hasher = [System.Security.Cryptography.IncrementalHash]::CreateHash(

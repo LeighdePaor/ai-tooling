@@ -415,7 +415,7 @@ try {
     $scriptsPath = Join-Path -Path $Root -ChildPath 'ai-tooling/scripts'
     $null = New-Item -ItemType Directory -Path $scriptsPath -Force
 
-    foreach ($scriptName in @('update-ai-tooling.ps1', 'check-ai-tooling-update.ps1', 'sync-external-skills.ps1', 'hard-safety-rules.ps1', 'static-security-scan.ps1', 'check-mcp-tools.ps1', 'capability-controls.ps1', 'check-repo-contracts.ps1')) {
+    foreach ($scriptName in @('update-ai-tooling.ps1', 'check-ai-tooling-update.ps1', 'sync-external-skills.ps1', 'hard-safety-rules.ps1', 'deterministic-sort.ps1', 'static-security-scan.ps1', 'check-mcp-tools.ps1', 'capability-controls.ps1', 'check-repo-contracts.ps1')) {
         $sourceScript = Join-Path -Path $sourceAiTooling -ChildPath "scripts/$scriptName"
 
         if (Test-Path -LiteralPath $sourceScript) {

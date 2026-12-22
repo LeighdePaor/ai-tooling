@@ -143,6 +143,38 @@ $named = Invoke-CapabilityUnits -ManifestJson @'
 $namedMcp = @($named.Units | Where-Object { $_.Kind -eq 'mcp' })
 Assert-True -Condition (-not $named.Threw -and $namedMcp.Count -eq 1 -and [string]$namedMcp[0].Name -eq 'docs' -and [string]$namedMcp[0].Hitl -eq 'required') -Message 'named MCP server is still loaded into capability units'
 
+$sortedCaps = Get-AiToolingDeclaredCapabilities -FrontMatter @"
+name: sample
+capabilities: [write, private-data, egress, untrusted-input]
+"@
+Assert-True -Condition ('egress,private-data,untrusted-input,write' -eq (@($sortedCaps.Capabilities) -join ',')) -Message 'declared capabilities stay in invariant ignore-case order'
+
+$orderRoot = Join-Path -Path ([System.IO.Path]::GetTempPath()) -ChildPath ('ai-tooling-capability-order-' + [guid]::NewGuid())
+try {
+    $skillsRoot = Join-Path -Path $orderRoot -ChildPath 'ai-tooling'
+    $skillsRoot = Join-Path -Path $skillsRoot -ChildPath 'skills'
+    $utf8 = [System.Text.UTF8Encoding]::new($false)
+    $null = New-Item -ItemType Directory -Path (Join-Path -Path $skillsRoot -ChildPath 'Beta') -Force
+    $null = New-Item -ItemType Directory -Path (Join-Path -Path $skillsRoot -ChildPath 'alpha') -Force
+    [System.IO.File]::WriteAllText((Join-Path -Path (Join-Path -Path $skillsRoot -ChildPath 'Beta') -ChildPath 'SKILL.md'), "---`nname: Beta`n---`n", $utf8)
+    [System.IO.File]::WriteAllText((Join-Path -Path (Join-Path -Path $skillsRoot -ChildPath 'alpha') -ChildPath 'SKILL.md'), "---`nname: alpha`n---`n", $utf8)
+    $orderedUnits = @(Get-AiToolingCapabilityUnits -Root $orderRoot)
+    $orderedNames = @($orderedUnits | ForEach-Object { $_.Name })
+    Assert-True -Condition ('alpha,Beta' -eq ($orderedNames -join ',')) -Message 'capability units sort skill directories with invariant ignore-case order'
+    $matrix = New-AiToolingAssetAccessMatrix -Root $orderRoot
+    Assert-True -Condition ($matrix -like '*| skill | alpha |*' -and $matrix.IndexOf('| skill | alpha |') -lt $matrix.IndexOf('| skill | Beta |')) -Message 'asset-access matrix keeps invariant ignore-case skill order'
+}
+finally {
+    if (Test-Path -LiteralPath $orderRoot) {
+        Remove-Item -LiteralPath $orderRoot -Recurse -Force -ErrorAction SilentlyContinue
+    }
+}
+
+$repoRoot = Split-Path -Parent (Split-Path -Parent $PSScriptRoot)
+$generatedMatrix = New-AiToolingAssetAccessMatrix -Root $repoRoot
+$committedMatrix = ConvertTo-AiToolingCapabilityLf -Text ([System.IO.File]::ReadAllText((Join-Path -Path $repoRoot -ChildPath 'ai-tooling/docs/reference/asset-access-matrix.md')))
+Assert-True -Condition ($generatedMatrix -ceq $committedMatrix) -Message 'generated asset-access matrix stays identical to the committed golden file'
+
 if ($failures -gt 0) {
     Write-Host "Capability control tests FAILED with $failures failure(s)."
     exit 1

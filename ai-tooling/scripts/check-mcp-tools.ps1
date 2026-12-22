@@ -51,6 +51,14 @@ param(
 Set-StrictMode -Version Latest
 $ErrorActionPreference = 'Stop'
 
+$deterministicSortHelper = Join-Path -Path $PSScriptRoot -ChildPath 'deterministic-sort.ps1'
+
+if (-not (Test-Path -LiteralPath $deterministicSortHelper -PathType Leaf)) {
+    throw "Required helper script is missing: $deterministicSortHelper"
+}
+
+. $deterministicSortHelper
+
 if ($Verify -and $Update) {
     throw 'Specify only one of -Verify or -Update.'
 }
@@ -211,7 +219,7 @@ function ConvertTo-AiToolingCanonicalJsonValue {
     }
 
     if ($Value -is [System.Collections.IDictionary]) {
-        $keys = @($Value.Keys | ForEach-Object { [string]$_ } | Sort-Object -Culture 'Invariant')
+        $keys = @(Sort-AiToolingDeterministic -InputObject @($Value.Keys | ForEach-Object { [string]$_ }))
         $parts = foreach ($key in $keys) {
             (ConvertTo-AiToolingCanonicalJsonValue -Value $key) + ':' + (ConvertTo-AiToolingCanonicalJsonValue -Value $Value[$key])
         }
@@ -225,7 +233,7 @@ function ConvertTo-AiToolingCanonicalJsonValue {
         return '[' + (@($parts) -join ',') + ']'
     }
 
-    $properties = @($Value.PSObject.Properties | Sort-Object -Culture 'Invariant' Name)
+    $properties = @(Sort-AiToolingDeterministic -InputObject @($Value.PSObject.Properties) -Property Name)
     $objectParts = foreach ($property in $properties) {
         (ConvertTo-AiToolingCanonicalJsonValue -Value $property.Name) + ':' + (ConvertTo-AiToolingCanonicalJsonValue -Value $property.Value)
     }
@@ -258,7 +266,7 @@ function Get-AiToolingMcpToolsHash {
         }
     }
 
-    $ordered = @($records | Sort-Object -Culture 'Invariant' Name, Description, Schema)
+    $ordered = @(Sort-AiToolingDeterministic -InputObject @($records) -Property Name, Description, Schema)
     $builder = [System.Text.StringBuilder]::new()
 
     foreach ($record in $ordered) {
@@ -389,7 +397,7 @@ function Get-AiToolingAdapterMcpServerNames {
         }
     }
 
-    return @($names | Sort-Object -Culture 'Invariant')
+    return @(Sort-AiToolingDeterministic -InputObject @($names))
 }
 
 function Read-AiToolingMcpManifest {
