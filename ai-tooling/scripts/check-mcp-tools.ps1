@@ -410,9 +410,14 @@ function Read-AiToolingMcpManifest {
     }
 
     $schemaVersionProperty = $manifest.PSObject.Properties['schemaVersion']
-    $schemaVersionValue = if ($null -eq $schemaVersionProperty) { $null } else { $schemaVersionProperty.Value }
+    $schemaVersionValue = $null
+    if ($null -ne $schemaVersionProperty) {
+        # Direct assignment keeps a one-element JSON array as an array. An if-expression
+        # would unwrap [1] to 1, and 1 -ne would then accept the malformed value.
+        $schemaVersionValue = $schemaVersionProperty.Value
+    }
 
-    if ($null -eq $schemaVersionProperty -or $schemaVersionValue -ne 1) {
+    if ($null -eq $schemaVersionProperty -or 1 -ne $schemaVersionValue) {
         throw "Unsupported or missing mcp-servers schemaVersion. Expected schemaVersion: 1 in '$ManifestPath'."
     }
 

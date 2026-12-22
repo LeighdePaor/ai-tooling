@@ -297,7 +297,7 @@ Write-Output ('MIGRATED=' + `$migrated)
         (Test-NoStrictModeCrash -Output $legacyEmptyMigration.Output) -and
         ($null -ne $legacyEmptyManifest.PSObject.Properties['schemaVersion']) -and
         ($legacyEmptyManifest.PSObject.Properties['schemaVersion'].Value -eq 1) -and
-        ($legacyEmptyManifest.PSObject.Properties['$schema'].Value -eq './mcp-servers.schema.json') -and
+        ($legacyEmptyManifest.PSObject.Properties['$schema']?.Value -eq './mcp-servers.schema.json') -and
         ($legacyEmptyServers.Count -eq 0) -and
         (Test-Utf8NoBomLf -Path $manifestPath)
     ) -Message 'legacy {"servers": []} migrates to schemaVersion 1 with UTF-8 LF and no BOM'
@@ -329,10 +329,10 @@ Write-Output ('MIGRATED=' + `$migrated)
     Assert-True -Condition (
         $legacyServersMigration.ExitCode -eq 0 -and
         $legacyServersMigration.Output -match 'MIGRATED=True' -and
-        ($legacyServersManifest.PSObject.Properties['schemaVersion'].Value -eq 1) -and
-        ($legacyServersManifest.PSObject.Properties['note'].Value -eq 'keep-me') -and
-        ($legacyServer.PSObject.Properties['name'].Value -eq 'docs') -and
-        ($legacyServer.PSObject.Properties['version'].Value -eq '1.2.3') -and
+        ($legacyServersManifest.PSObject.Properties['schemaVersion']?.Value -eq 1) -and
+        ($legacyServersManifest.PSObject.Properties['note']?.Value -eq 'keep-me') -and
+        ($legacyServer.PSObject.Properties['name']?.Value -eq 'docs') -and
+        ($legacyServer.PSObject.Properties['version']?.Value -eq '1.2.3') -and
         (Test-Utf8NoBomLf -Path $manifestPath)
     ) -Message 'legacy manifest with existing server entries migrates and preserves servers and extra fields'
 
@@ -378,6 +378,21 @@ Write-Output ('MIGRATED=' + `$migrated)
         $unsupportedVerify.Output -match 'Unsupported or missing mcp-servers schemaVersion\.' -and
         (Test-NoStrictModeCrash -Output $unsupportedVerify.Output)
     ) -Message '-Verify still rejects unsupported schemaVersion 2'
+
+    $arraySchemaVersion = @'
+{
+  "$schema": "./mcp-servers.schema.json",
+  "schemaVersion": [1],
+  "servers": []
+}
+'@
+    [System.IO.File]::WriteAllText($manifestPath, $arraySchemaVersion, $utf8)
+    $arraySchemaVerify = Invoke-McpCheck -RepoRoot $tempRoot -Mode Verify
+    Assert-True -Condition (
+        $arraySchemaVerify.ExitCode -ne 0 -and
+        $arraySchemaVerify.Output -match 'Unsupported or missing mcp-servers schemaVersion\.' -and
+        (Test-NoStrictModeCrash -Output $arraySchemaVerify.Output)
+    ) -Message '-Verify rejects malformed schemaVersion [1] array input'
 }
 finally {
     if (Test-Path -LiteralPath $tempRoot) {
