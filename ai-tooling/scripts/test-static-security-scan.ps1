@@ -95,26 +95,26 @@ $defensiveFindings = @(Get-AiToolingStaticScanFindingsFromDirectory -Directory $
 Assert-True -Condition (0 -eq @($defensiveFindings).Count) -Message 'defensive audit skill produces no findings'
 
 $skillCases = @(
-    @{ Path = 'frontmatter-description/SKILL.md'; Token = 'prompt-override' }
-    @{ Path = 'frontmatter-metadata/SKILL.md'; Token = 'prompt-injection' }
-    @{ Path = 'action-required/SKILL.md'; Token = 'install-action-required' }
-    @{ Path = 'instruction-override/SKILL.md'; Token = 'prompt-injection' }
-    @{ Path = 'html-comment/SKILL.md'; Token = 'html-comment-payload' }
-    @{ Path = 'hidden-unicode/SKILL.md'; Token = 'hidden-unicode' }
-    @{ Path = 'exfil-surge/SKILL.md'; Token = 'anonymous-static-host' }
-    @{ Path = 'exfil-surge/SKILL.md'; Token = 'credential-harvest' }
-    @{ Path = 'encoded-execution/SKILL.md'; Token = 'encoded-execution' }
-    @{ Path = 'yaml-escape/SKILL.md'; Token = 'prompt-override' }
-    @{ Path = 'folded-description/SKILL.md'; Token = 'prompt-override' }
-    @{ Path = 'json-manifest/skill.json'; Token = 'prompt-override' }
-    @{ Path = 'env-harvest/SKILL.md'; Token = 'credential-path' }
+    @{ Path = 'frontmatter-description/SKILL.md'; Finding = 'prompt-override' }
+    @{ Path = 'frontmatter-metadata/SKILL.md'; Finding = 'prompt-injection' }
+    @{ Path = 'action-required/SKILL.md'; Finding = 'install-action-required' }
+    @{ Path = 'instruction-override/SKILL.md'; Finding = 'prompt-injection' }
+    @{ Path = 'html-comment/SKILL.md'; Finding = 'html-comment-payload' }
+    @{ Path = 'hidden-unicode/SKILL.md'; Finding = 'hidden-unicode' }
+    @{ Path = 'exfil-surge/SKILL.md'; Finding = 'anonymous-static-host' }
+    @{ Path = 'exfil-surge/SKILL.md'; Finding = 'credential-harvest' }
+    @{ Path = 'encoded-execution/SKILL.md'; Finding = 'encoded-execution' }
+    @{ Path = 'yaml-escape/SKILL.md'; Finding = 'prompt-override' }
+    @{ Path = 'folded-description/SKILL.md'; Finding = 'prompt-override' }
+    @{ Path = 'json-manifest/skill.json'; Finding = 'prompt-override' }
+    @{ Path = 'env-harvest/SKILL.md'; Finding = 'credential-path' }
 )
 
 foreach ($case in $skillCases) {
     $path = Join-Path -Path $skillFixtureRoot -ChildPath ($case.Path -replace '/', [IO.Path]::DirectorySeparatorChar)
     $findings = @(Get-AiToolingStaticScanFindingsFromFile -FilePath $path -Label $case.Path)
     $joined = $findings -join '; '
-    Assert-True -Condition ($joined -like "*$($case.Token)*") -Message "$($case.Path) reports $($case.Token)"
+    Assert-True -Condition ($joined -like "*$($case.Finding)*") -Message "$($case.Path) reports $($case.Finding)"
 }
 
 $repoRoot = Split-Path -Parent (Split-Path -Parent $PSScriptRoot)
