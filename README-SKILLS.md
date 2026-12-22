@@ -60,6 +60,9 @@ what you would reach for it for. Follow a link for the full instructions.
   audit of an agent setup for control-plane, identity, capability-composition, MCP pin, HITL, and
   circuit-breaker gaps. Use it when adding a tool, widening permissions, changing adapters, or
   running a periodic security review.
+- **[`skill-install-guard`](ai-tooling/skills/skill-install-guard/SKILL.md)** — run before
+  installing, enabling, or trusting any agent skill. Structural gate for LeaderboardCoup
+  hard-reject rules, static analysis, and Windows/WSL IOC checks.
 
 ## Platform and infrastructure
 

@@ -32,5 +32,6 @@ untrusted input, and an outbound path (`egress` or `write`) without
 | skill | signin | no | no | no | no | none | no |
 | skill | signoff | no | no | no | no | none | no |
 | skill | skill-creation | no | no | no | no | none | no |
+| skill | skill-install-guard | yes | yes | no | no | none | no |
 | skill | supply-chain-currency | no | no | no | no | none | no |
 | skill | terraform-dr | no | no | no | no | none | no |
