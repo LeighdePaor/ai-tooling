@@ -129,5 +129,5 @@ function Sort-AiToolingDeterministic {
 
     [System.Array]::Sort($rows, $comparison)
 
-    return @($rows | ForEach-Object { $_.Item })
+    return @(foreach ($row in $rows) { $row.Item })
 }
