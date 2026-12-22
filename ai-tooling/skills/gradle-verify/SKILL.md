@@ -52,3 +52,7 @@ SUCCESS. Never paste raw `./gradlew build` output into context when this skill a
   it's green.
 - `run-coverage.sh` parses the XML report, not the HTML one — the HTML footer's thousands-separated
   instruction counts don't parse reliably and silently count as covered when they fail to.
+
+# attribution
+
+This skill credits [@squirer](https://github.com/squirer) as originator/contributor. Profile: https://github.com/squirer.

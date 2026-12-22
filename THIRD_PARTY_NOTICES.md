@@ -50,3 +50,13 @@ LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
 OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 ```
+
+## First-party skills: gradle-verify and grill-me
+
+The skills at [`ai-tooling/skills/gradle-verify/`](ai-tooling/skills/gradle-verify/SKILL.md)
+and [`ai-tooling/skills/grill-me/`](ai-tooling/skills/grill-me/SKILL.md) credit
+the originator/contributor below.
+
+- Originator / contributor: [@squirer](https://github.com/squirer)
+- Profile: https://github.com/squirer
+- Skills: `gradle-verify`, `grill-me`

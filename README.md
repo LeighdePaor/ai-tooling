@@ -652,3 +652,7 @@ Credit for the curated upstream catalog goes to
 That catalog's original code and tooling are MIT-licensed; its original written
 content is CC BY 4.0. When a skill is synced, its individual author,
 `source_repo`, and license are recorded in `THIRD_PARTY_NOTICES.md`.
+
+Credit for the `gradle-verify` and `grill-me` skills goes to
+[@squirer](https://github.com/squirer), originator/contributor of those skills.
+See [`THIRD_PARTY_NOTICES.md`](THIRD_PARTY_NOTICES.md).
