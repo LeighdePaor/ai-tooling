@@ -1,6 +1,8 @@
 ---
 name: skill-install-guard
 description: Run before installing, enabling, or trusting any agent skill to enforce LeaderboardCoup supply-chain hard-reject rules, static analysis, and Windows/WSL IOC checks.
+capabilities: [private-data, untrusted-input]
+hitl: none
 ---
 
 # Skill Install Guard (LeaderboardCoup Protection)
