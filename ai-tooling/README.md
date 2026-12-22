@@ -153,7 +153,8 @@ update your pin — that is the whole point of pinning rather than copying.
 
 MCP servers are inventoried in [`mcp-servers.json`](mcp-servers.json) and checked
 with `pwsh ./ai-tooling/scripts/check-mcp-tools.ps1 -Verify`. Shared static
-scanning lives in `scripts/static-security-scan.ps1`. The generated
+scanning lives in `scripts/static-security-scan.ps1`, including skill
+YAML/JSON metadata and `SKILL.md` markdown. The generated
 [`docs/reference/asset-access-matrix.md`](docs/reference/asset-access-matrix.md)
 lists declared capability flags. The read-only
 [`agentic-security-audit`](skills/agentic-security-audit/SKILL.md) skill reviews
