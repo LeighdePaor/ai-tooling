@@ -252,6 +252,132 @@ Write-Output (`$names -join ',')
     [System.IO.File]::WriteAllText($adapterPath, "{ `"mcpServers`": { `"shadow`": { `"command`": `"npx`" } } }`n", $utf8)
     $undeclaredAdapter = Invoke-McpCheck -RepoRoot $tempRoot -Mode Verify
     Assert-True -Condition ($undeclaredAdapter.ExitCode -ne 0 -and $undeclaredAdapter.Output -match "undeclared server 'shadow'") -Message '-Verify fails when an adapter mcpServers entry is not in the manifest'
+    Remove-Item -LiteralPath $adapterPath -Force
+
+    $updateScript = Join-Path -Path $PSScriptRoot -ChildPath 'update-ai-tooling.ps1'
+
+    function Invoke-LegacyMcpMigration {
+        param(
+            [Parameter(Mandatory)]
+            [string]$ManifestPath
+        )
+
+        $output = & pwsh -NoLogo -NoProfile -NonInteractive -Command @"
+Set-StrictMode -Version Latest
+. '$updateScript' -Source 'example/ai-tooling'
+`$migrated = Update-AiToolingLegacyMcpServersManifest -ManifestPath '$ManifestPath'
+Write-Output ('MIGRATED=' + `$migrated)
+"@ 2>&1
+        return [pscustomobject]@{
+            ExitCode = $LASTEXITCODE
+            Output   = @($output | ForEach-Object { "$_" }) -join "`n"
+        }
+    }
+
+    function Test-Utf8NoBomLf {
+        param(
+            [Parameter(Mandatory)]
+            [string]$Path
+        )
+
+        $bytes = [System.IO.File]::ReadAllBytes($Path)
+        $hasBom = ($bytes.Length -ge 3 -and $bytes[0] -eq 0xEF -and $bytes[1] -eq 0xBB -and $bytes[2] -eq 0xBF)
+        $text = [System.Text.Encoding]::UTF8.GetString($bytes)
+        return (-not $hasBom) -and ($text -notmatch "`r") -and $text.EndsWith("`n")
+    }
+
+    $legacyEmpty = "{ `"servers`": [] }`n"
+    [System.IO.File]::WriteAllText($manifestPath, $legacyEmpty, $utf8)
+    $legacyEmptyMigration = Invoke-LegacyMcpMigration -ManifestPath $manifestPath
+    $legacyEmptyManifest = Get-Content -LiteralPath $manifestPath -Raw | ConvertFrom-Json
+    $legacyEmptyServers = @($legacyEmptyManifest.PSObject.Properties['servers'].Value)
+    Assert-True -Condition (
+        $legacyEmptyMigration.ExitCode -eq 0 -and
+        $legacyEmptyMigration.Output -match 'MIGRATED=True' -and
+        (Test-NoStrictModeCrash -Output $legacyEmptyMigration.Output) -and
+        ($null -ne $legacyEmptyManifest.PSObject.Properties['schemaVersion']) -and
+        ($legacyEmptyManifest.PSObject.Properties['schemaVersion'].Value -eq 1) -and
+        ($legacyEmptyManifest.PSObject.Properties['$schema'].Value -eq './mcp-servers.schema.json') -and
+        ($legacyEmptyServers.Count -eq 0) -and
+        (Test-Utf8NoBomLf -Path $manifestPath)
+    ) -Message 'legacy {"servers": []} migrates to schemaVersion 1 with UTF-8 LF and no BOM'
+
+    $legacyEmptyVerify = Invoke-McpCheck -RepoRoot $tempRoot -Mode Verify
+    Assert-True -Condition ($legacyEmptyVerify.ExitCode -eq 0) -Message '-Verify passes after migrating a legacy empty servers manifest'
+
+    $legacyWithServers = @'
+{
+  "note": "keep-me",
+  "servers": [
+    {
+      "name": "docs",
+      "source": "pkg:example/docs",
+      "version": "1.2.3",
+      "transport": "stdio",
+      "owner": "platform",
+      "approvedDate": "2026-12-20",
+      "tools": [],
+      "toolsHash": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+    }
+  ]
+}
+'@
+    [System.IO.File]::WriteAllText($manifestPath, $legacyWithServers, $utf8)
+    $legacyServersMigration = Invoke-LegacyMcpMigration -ManifestPath $manifestPath
+    $legacyServersManifest = Get-Content -LiteralPath $manifestPath -Raw | ConvertFrom-Json
+    $legacyServer = @($legacyServersManifest.PSObject.Properties['servers'].Value)[0]
+    Assert-True -Condition (
+        $legacyServersMigration.ExitCode -eq 0 -and
+        $legacyServersMigration.Output -match 'MIGRATED=True' -and
+        ($legacyServersManifest.PSObject.Properties['schemaVersion'].Value -eq 1) -and
+        ($legacyServersManifest.PSObject.Properties['note'].Value -eq 'keep-me') -and
+        ($legacyServer.PSObject.Properties['name'].Value -eq 'docs') -and
+        ($legacyServer.PSObject.Properties['version'].Value -eq '1.2.3') -and
+        (Test-Utf8NoBomLf -Path $manifestPath)
+    ) -Message 'legacy manifest with existing server entries migrates and preserves servers and extra fields'
+
+    $legacyServersVerify = Invoke-McpCheck -RepoRoot $tempRoot -Mode Verify
+    Assert-True -Condition ($legacyServersVerify.ExitCode -eq 0) -Message '-Verify passes after migrating a legacy manifest that already lists servers'
+
+    $v1Manifest = @'
+{
+  "$schema": "./mcp-servers.schema.json",
+  "schemaVersion": 1,
+  "servers": []
+}
+'@
+    [System.IO.File]::WriteAllText($manifestPath, $v1Manifest, $utf8)
+    $v1Before = [System.IO.File]::ReadAllBytes($manifestPath)
+    $v1Migration = Invoke-LegacyMcpMigration -ManifestPath $manifestPath
+    $v1After = [System.IO.File]::ReadAllBytes($manifestPath)
+    Assert-True -Condition (
+        $v1Migration.ExitCode -eq 0 -and
+        $v1Migration.Output -match 'MIGRATED=False' -and
+        ([Convert]::ToBase64String($v1Before) -eq [Convert]::ToBase64String($v1After))
+    ) -Message 'already-v1 mcp-servers.json is preserved untouched'
+
+    $unsupportedManifest = @'
+{
+  "$schema": "./mcp-servers.schema.json",
+  "schemaVersion": 2,
+  "servers": []
+}
+'@
+    [System.IO.File]::WriteAllText($manifestPath, $unsupportedManifest, $utf8)
+    $unsupportedBefore = [System.IO.File]::ReadAllBytes($manifestPath)
+    $unsupportedMigration = Invoke-LegacyMcpMigration -ManifestPath $manifestPath
+    $unsupportedAfter = [System.IO.File]::ReadAllBytes($manifestPath)
+    $unsupportedVerify = Invoke-McpCheck -RepoRoot $tempRoot -Mode Verify
+    Assert-True -Condition (
+        $unsupportedMigration.ExitCode -eq 0 -and
+        $unsupportedMigration.Output -match 'MIGRATED=False' -and
+        ([Convert]::ToBase64String($unsupportedBefore) -eq [Convert]::ToBase64String($unsupportedAfter))
+    ) -Message 'unsupported schemaVersion 2 is not rewritten'
+    Assert-True -Condition (
+        $unsupportedVerify.ExitCode -ne 0 -and
+        $unsupportedVerify.Output -match 'Unsupported or missing mcp-servers schemaVersion\.' -and
+        (Test-NoStrictModeCrash -Output $unsupportedVerify.Output)
+    ) -Message '-Verify still rejects unsupported schemaVersion 2'
 }
 finally {
     if (Test-Path -LiteralPath $tempRoot) {

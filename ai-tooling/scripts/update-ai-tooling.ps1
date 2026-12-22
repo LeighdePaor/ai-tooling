@@ -147,6 +147,126 @@ repository root explicitly:
 "@
 }
 
+function Test-AiToolingUpdateJsonProperty {
+    param(
+        [Parameter()]
+        [AllowNull()]
+        $Object,
+
+        [Parameter(Mandatory)]
+        [ValidateNotNullOrEmpty()]
+        [string]$Name
+    )
+
+    if ($null -eq $Object) {
+        return $false
+    }
+
+    $properties = $Object.PSObject.Properties
+
+    if ($null -eq $properties) {
+        return $false
+    }
+
+    # Indexer lookup stays safe under StrictMode when the property is absent.
+    return ($null -ne $properties[$Name])
+}
+
+function ConvertTo-AiToolingUpdateLf {
+    param(
+        [Parameter()]
+        [AllowNull()]
+        [AllowEmptyString()]
+        [string]$Text
+    )
+
+    if ($null -eq $Text) {
+        return ''
+    }
+
+    return ($Text -replace "`r`n", "`n" -replace "`r", "`n")
+}
+
+function Update-AiToolingLegacyMcpServersManifest {
+    <#
+    .SYNOPSIS
+        Adds schemaVersion 1 to a legacy MCP manifest that predates that field.
+
+    .DESCRIPTION
+        Migrates only valid JSON objects that declare servers and omit
+        schemaVersion. Manifests that already carry schemaVersion, including
+        unsupported versions, are left unchanged so later verification can
+        accept or reject them normally.
+
+        Returns $true when the file was rewritten.
+    #>
+    param(
+        [Parameter(Mandatory)]
+        [ValidateNotNullOrEmpty()]
+        [string]$ManifestPath
+    )
+
+    if (-not (Test-Path -LiteralPath $ManifestPath -PathType Leaf)) {
+        return $false
+    }
+
+    $raw = [System.IO.File]::ReadAllText($ManifestPath)
+    $manifest = $null
+
+    try {
+        $manifest = $raw | ConvertFrom-Json
+    }
+    catch {
+        return $false
+    }
+
+    if ($null -eq $manifest) {
+        return $false
+    }
+
+    if ($manifest -is [System.Array] -or $manifest -is [string] -or $manifest -is [System.ValueType]) {
+        return $false
+    }
+
+    if (-not (Test-AiToolingUpdateJsonProperty -Object $manifest -Name 'servers')) {
+        return $false
+    }
+
+    if (Test-AiToolingUpdateJsonProperty -Object $manifest -Name 'schemaVersion') {
+        return $false
+    }
+
+    $ordered = [ordered]@{}
+
+    if (Test-AiToolingUpdateJsonProperty -Object $manifest -Name '$schema') {
+        $ordered['$schema'] = $manifest.PSObject.Properties['$schema'].Value
+    }
+    else {
+        $ordered['$schema'] = './mcp-servers.schema.json'
+    }
+
+    $ordered['schemaVersion'] = 1
+
+    foreach ($property in @($manifest.PSObject.Properties)) {
+        if ($property.Name -eq '$schema' -or $property.Name -eq 'schemaVersion') {
+            continue
+        }
+
+        $ordered[$property.Name] = $property.Value
+    }
+
+    $json = $ordered | ConvertTo-Json -Depth 30
+    $normalized = (ConvertTo-AiToolingUpdateLf -Text $json).TrimEnd("`n") + "`n"
+    [System.IO.File]::WriteAllText($ManifestPath, $normalized, [System.Text.UTF8Encoding]::new($false))
+    return $true
+}
+
+# Tests may dot-source this file to exercise helpers. When dotted, stop
+# before repository discovery, GitHub access, or any file updates.
+if ($MyInvocation.InvocationName -eq '.') {
+    return
+}
+
 $Root = Resolve-RepositoryRoot -ExplicitRoot $Root
 
 # ---------------------------------------------------------------------------
@@ -354,7 +474,14 @@ if (-not (Test-Path -LiteralPath $mcpManifestPath)) {
     Write-Host "CREATE  ai-tooling/mcp-servers.json"
 }
 else {
-    Write-Host "EXISTS  ai-tooling/mcp-servers.json (preserved)"
+    $migratedMcpManifest = Update-AiToolingLegacyMcpServersManifest -ManifestPath $mcpManifestPath
+
+    if ($migratedMcpManifest) {
+        Write-Host "UPDATE  ai-tooling/mcp-servers.json (migrated legacy manifest to schemaVersion 1)"
+    }
+    else {
+        Write-Host "EXISTS  ai-tooling/mcp-servers.json (preserved)"
+    }
 }
 
 $mcpCheck = Join-Path -Path $Root -ChildPath 'ai-tooling/scripts/check-mcp-tools.ps1'
