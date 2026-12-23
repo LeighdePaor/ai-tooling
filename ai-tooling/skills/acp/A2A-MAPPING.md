@@ -47,6 +47,9 @@ Use this table only for `ERR` with `err`. `FAIL` does not use it.
 | `ASK` on a task that is already open | task state `TASK_STATE_INPUT_REQUIRED` |
 | `ERR` `err=unsupported` declining an opening `ASK` | `TASK_STATE_REJECTED` when a task object already exists; otherwise the `unsupported` binding |
 | `ERR` with `err` | the binding error from the token table |
+| Recovery snapshot `STAT` with `re=` from the worker | `TaskStatusUpdateEvent` with state `TASK_STATE_WORKING` |
+| Recovery snapshot `DONE` or `FAIL` with `re=` | the same mapping as that terminal code. Do not reopen the task. |
+| Recovery snapshot `CANCEL` with `re=` | record `TASK_STATE_CANCELED`. Do not send `CancelTask` again. |
 
 ## A2A to ACP
 

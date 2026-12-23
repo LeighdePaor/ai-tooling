@@ -57,20 +57,20 @@ Apply the same cleaning to trailer values. Trailer values contain no spaces.
 | open | `STAT`, `ASK`, `BLOCKED`, `DONE`, `FAIL`, `CANCEL` |
 | blocked | `STAT` resumes. Also `ASK`, `BLOCKED`, `DONE`, `FAIL`, `CANCEL`. |
 | waiting | `STAT` with `re=` answers the open `ASK`. Also `ASK`, `BLOCKED`, `DONE`, `FAIL`, `CANCEL`. |
-| ended (`DONE`, `FAIL`, accepted `CANCEL`) | none. Retry with a new id and `ref=<old>`. |
+| ended (`DONE`, `FAIL`, accepted `CANCEL`) | none, except a recovery reply that restates that terminal code with `re=`. Retry with a new id and `ref=<old>`. |
 
-`ERR` never changes state. `STAT` must not follow an ended id.
+`ERR` never changes state. `STAT` must not follow an ended id. A recovery reply on an ended id reports `DONE`, `FAIL`, or `CANCEL` with `re=` and leaves the task ended.
 
-An `ASK` on an unknown id opens the task. Accept with `STAT <id> accepted`. Decline with `ERR <id> declined | err=unsupported`. An `ASK` on an open or blocked task moves it to waiting. The answer is `STAT` with `re=<seq of that ASK>`, which returns the task to open. When two questions are open, `re=` is required.
+An `ASK` on an unknown id opens the task. Accept with `STAT <id> accepted`. Decline with `ERR <id> declined | err=unsupported`. An `ASK` on an open or blocked task moves it to waiting. The answer is `STAT` with `re=<seq of that ASK>`, which returns the task to open. When two questions are open, `re=` is required. A recovery `ASK` (`send current state`) does not open or reopen a task.
 
-Successful `CANCEL` ends the task. The worker sends no further state line. If the task cannot be cancelled, reply `ERR` `err=not-cancelable` and leave the state unchanged.
+Successful `CANCEL` ends the task. The worker sends no further state line, except a recovery reply that reports `CANCEL` with `re=`. If the task cannot be cancelled, reply `ERR` `err=not-cancelable` and leave the state unchanged.
 
 ## Sequence, duplicates, gaps, retry
 
 Every line carries `seq=`, a positive integer starting at 1 for each (`context`, `id`, sender) tuple and increasing by 1. Without `context`, the tuple is (`id`, sender). On a direct channel with no `from`, the sender is the channel.
 
 - Same `context`, `id`, sender, and `seq` already applied: ignore the duplicate.
-- `seq` greater than last+1: do not apply later lines. Send `ASK <id> send current state` and wait for a snapshot. The snapshot is a `STAT` with `re=<seq of that ASK>` and the sender's next `seq`. The receiver applies it despite the gap, replaces its state with it, and expects the next `seq` after the snapshot's.
+- `seq` greater than last+1: do not apply later lines. Send `ASK <id> send current state` and wait for a snapshot. If the task is open, blocked, or waiting, the snapshot is a `STAT` with `re=<seq of that ASK>` and the sender's next `seq`. If the task has ended, the snapshot is the terminal code (`DONE`, `FAIL`, or `CANCEL`) with `re=<seq of that ASK>` and the sender's next `seq`; it does not reopen the task. The receiver applies the snapshot despite the gap, replaces its state with it, and expects the next `seq` after the snapshot's.
 - After `FAIL` or accepted `CANCEL`, retry only with a new id and `ref=<old>`.
 
 ## Trailer
@@ -166,7 +166,7 @@ This list is the check. Do not run a validator program. Match the reference rege
 - `seq` present, positive integer.
 - `sev` is `C|H|M|L|I` and only on `FAIL`, `ERR`, or a `DONE` verdict.
 - `ts` matches the table format. `err` only on `ERR`. `need=auth` only on `ASK`.
-- `re` is a positive integer on `STAT` or `ERR`. `v`, when present, is `1`.
+- `re` is a positive integer on `STAT` or `ERR`, and on `DONE`, `FAIL`, or `CANCEL` when that line answers a recovery `ASK`. `v`, when present, is `1`.
 - No JSON envelope.
 
 ## Where to apply it
