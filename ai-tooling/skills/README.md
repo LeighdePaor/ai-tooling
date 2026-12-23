@@ -41,9 +41,10 @@ are read on demand, not pulled into every session.
 - **[`signin`](signin/SKILL.md)** — loads durable repository memory (`project-context.md`) and active session memory
   (the current branch's `handover.md`) from `ai-tooling/work/handover/` so an incoming agent understands the project and current session
   state in seconds, while minimising file scanning and token consumption. Read-only.
-- **[`acp`](acp/SKILL.md)** — sends ACP/1 as one status line: a wake code (`DONE`, `STAT`, `BLK`,
-  `ASK`, `FAIL`), a task id, and at most twelve words. `STAT` does not wake the receiver. The
-  schema is [`acp/SCHEMA.md`](acp/SCHEMA.md).
+- **[`acp`](acp/SKILL.md)** — sends ACP/1 as one status line: a wake code (`DONE`, `STAT`, `BLOCKED`,
+  `ASK`, `FAIL`, `ERR`, `CANCEL`), a task id, and a sanitised body under a character cap. `STAT` does
+  not wake the receiver. The schema is [`acp/SCHEMA.md`](acp/SCHEMA.md). Map to A2A only through
+  [`acp/A2A-MAPPING.md`](acp/A2A-MAPPING.md).
 - **[`signoff`](signoff/SKILL.md)** — persists AI-to-AI session continuity under `ai-tooling/work/handover/` and stages
   it for commit, so the next developer or agent running [`signin`](signin/SKILL.md) can resume work without scanning
   the repository. Templates: [`handover.md`](../templates/handover.md),
