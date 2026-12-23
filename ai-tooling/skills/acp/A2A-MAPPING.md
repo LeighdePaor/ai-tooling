@@ -37,6 +37,7 @@ Use this table only for `ERR` with `err`. `FAIL` does not use it.
 | --- | --- |
 | `ASK` that opens a task | `SendMessage`, role `ROLE_USER`, body as the text part. `context` is `contextId`. `ref` is `referenceTaskIds`. |
 | `STAT` accepted | `TaskStatusUpdateEvent` with state `TASK_STATE_SUBMITTED` or `TASK_STATE_WORKING` |
+| `STAT` with `re=` from the requester, answering an `ASK` | `SendMessage`, role `ROLE_USER`, on the existing task (`taskId`), body as the text part |
 | `STAT` | `TaskStatusUpdateEvent` with state `TASK_STATE_WORKING` |
 | `BLOCKED` | `TaskStatusUpdateEvent` with state `TASK_STATE_WORKING` and the body as the status message |
 | `DONE` | `TaskArtifactUpdateEvent` for the body and `art=` first (`sev` in artifact metadata), then `TaskStatusUpdateEvent` with state `TASK_STATE_COMPLETED`. No `final` field. The stream closes on that terminal state. |

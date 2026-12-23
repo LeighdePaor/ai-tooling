@@ -31,9 +31,9 @@ An `id` is unique per `context` when `context` is present, otherwise unique on t
 Clean the body. Do not reject outside text merely because it contained a delimiter.
 
 1. Replace each line break with one U+0020. Line breaks: U+000A, U+000D, U+000D U+000A, U+0085, U+2028, U+2029.
-2. Replace each ` | ` with ` / `.
-3. Strip C0/C1 controls (U+0000–U+001F, U+007F–U+009F) and bidi marks U+200E, U+200F, U+202A–U+202E, U+2066–U+2069.
-4. Collapse each run of U+0020 in the body to one U+0020.
+2. Strip C0/C1 controls (U+0000–U+001F, U+007F–U+009F) and bidi marks U+200E, U+200F, U+202A–U+202E, U+2066–U+2069.
+3. Collapse each run of U+0020 in the body to one U+0020.
+4. Replace each ` | ` with ` / `. Do this last so earlier steps cannot create a delimiter.
 
 Apply the same cleaning to trailer values. Trailer values contain no spaces.
 
@@ -42,7 +42,7 @@ Apply the same cleaning to trailer values. Trailer values contain no spaces.
 | Code | Send when | Wakes |
 | --- | --- | --- |
 | `ASK` | Open a task, ask a question, or request input. `need=auth` when authentication is required. | yes |
-| `STAT` | Progress, accept, resume, or the answer to an `ASK`. Changed facts only. | no |
+| `STAT` | Progress, accept, or resume. Changed facts only. With `re=`, it answers an `ASK`. | no, except with `re=` |
 | `BLOCKED` | Worker reports the task is blocked. The task stays open. | yes |
 | `CANCEL` | Requester asks to cancel. | yes |
 | `DONE` | Terminal success. Short result in the body; `art=` points at the artifact. | yes |
@@ -67,10 +67,10 @@ Successful `CANCEL` ends the task. The worker sends no further state line. If th
 
 ## Sequence, duplicates, gaps, retry
 
-Every line carries `seq=`, a positive integer starting at 1 for each (`id`, sender) pair and increasing by 1. On a direct channel with no `from`, the pair is (`id`, channel).
+Every line carries `seq=`, a positive integer starting at 1 for each (`context`, `id`, sender) tuple and increasing by 1. Without `context`, the tuple is (`id`, sender). On a direct channel with no `from`, the sender is the channel.
 
-- Same `id`, sender, and `seq` already applied: ignore the duplicate.
-- `seq` greater than last+1: do not apply later lines. Send `ASK <id> send current state` and wait for a snapshot.
+- Same `context`, `id`, sender, and `seq` already applied: ignore the duplicate.
+- `seq` greater than last+1: do not apply later lines. Send `ASK <id> send current state` and wait for a snapshot. The snapshot is a `STAT` with `re=<seq of that ASK>` and the sender's next `seq`. The receiver applies it despite the gap, replaces its state with it, and expects the next `seq` after the snapshot's.
 - After `FAIL` or accepted `CANCEL`, retry only with a new id and `ref=<old>`.
 
 ## Trailer
@@ -117,13 +117,13 @@ Use `err` only on `ERR`.
 
 ## Wake
 
-Waking is yes or no. `STAT` does not wake. Every other code does. After a wake, read queued `STAT` lines in `seq` order. A batch wakes when any line in it is not `STAT`.
+Waking is yes or no. `STAT` does not wake, except a `STAT` with `re=` (an answer or snapshot), which wakes. Every other code wakes. After a wake, read queued `STAT` lines in `seq` order. A batch wakes when any line in it is not `STAT` or carries `re=`.
 
 ## Channels
 
 | Channel | Line placement | Wake | Markdown | `from` |
 | --- | --- | --- | --- | --- |
-| Slack thread | First ACP line of the reply | yes, except STAT-only | Wrap in one backtick pair; receiver strips one pair. `#12`, `*x*`, `@name` otherwise mangle. | Slack sender id, else advisory only |
+| Slack thread | First ACP line of the reply | yes, except STAT-only without `re=` | Wrap in one backtick pair; receiver strips one pair. `#12`, `*x*`, `@name` otherwise mangle. | Slack sender id, else advisory only |
 | GitHub comment | First ACP line of the comment | same | Same backtick rule | GitHub login, else advisory only |
 | `SendToAgent` | Message body | same | Usually none | Platform sender id |
 | File or queue | One message per item | consumer policy | none | Path or producer identity, else advisory only |
