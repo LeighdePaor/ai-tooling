@@ -63,6 +63,7 @@ TBD (not yet verified). Changes merge to `main` through pull requests; the AI re
 - `.github/scripts/lib/ReviewPipeline.psm1` — shared review-pipeline module.
 - `ai-tooling/skills/ai-roi-audit/` — ROI audit procedure (`SKILL.md`, `FORMULAS.md`, `COLLECTION.md`, and the YAML tables).
 - `ai-tooling/skills/acp/SCHEMA.md` — the one-line agent status schema.
+- `ai-tooling/skills/acp/A2A-MAPPING.md` — A2A 1.0.0 mapping, loaded only at that boundary.
 
 ## Architectural Constraints
 

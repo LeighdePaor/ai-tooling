@@ -81,8 +81,10 @@ what you would reach for it for. Follow a link for the full instructions.
 ## Multi-agent communication
 
 - **[`acp`](ai-tooling/skills/acp/SKILL.md)** — sends ACP/1 as one status line between agents:
-  a wake code, a task id, and at most twelve words. Use it when agents must exchange a task,
-  a progress note, a blocker, a question, a result, or a failure without a JSON envelope.
+  a wake code, a task id, and a short sanitised body. Use it when agents must exchange a task,
+  a progress note, a blocker, a question, a result, a cancel, a request error, or a failure
+  without a JSON envelope. This is not IBM/BeeAI Agent Communication Protocol or Zed Agent
+  Client Protocol.
 
 ## External skills (curated)
 
