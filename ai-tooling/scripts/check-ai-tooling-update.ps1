@@ -512,7 +512,7 @@ function Compare-Prerelease {
         if ($leftNumeric) { return -1 }
         if ($rightNumeric) { return 1 }
 
-        $textOrder = [string]::Compare($leftId, $rightId, [System.StringComparison]::OrdinalIgnoreCase)
+        $textOrder = [string]::Compare($leftId, $rightId, [System.StringComparison]::Ordinal)
         if ($textOrder -lt 0) { return -1 }
         if ($textOrder -gt 0) { return 1 }
     }

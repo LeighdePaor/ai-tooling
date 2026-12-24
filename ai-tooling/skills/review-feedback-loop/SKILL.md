@@ -48,8 +48,13 @@ Otherwise, in the tooling source repository, write:
 - `ai-tooling/docs/review/coding-standards.md`
 - `ai-tooling/docs/review/architecture-rules.md`
 - `ai-tooling/docs/review/review-lessons.md`
-- `.ai/review-history/yyyy-mm-dd-pr123.md`
-- `.ai/metrics/review-trends.md`
+- `ai-tooling/work/review-history/yyyy-mm-dd-pr123.md`
+- `ai-tooling/work/review-history/review-trends.md`
+
+Do not create `.ai/` in the tooling source repository: its appearance would change the
+harvest root mid-run and drop the lessons just written from the harvest pull request. The
+`ai-tooling/work/review-history/` paths are uploaded as a workflow artifact even when the
+harvest pull request is skipped.
 
 Never write harvested lessons into `ai-tooling/core/docs/review/`. That tree is the vendored
 template and is overwritten on update.
@@ -220,7 +225,8 @@ Maintain `.ai/metrics/review-trends.md` with:
 - repeated testing gaps
 - repeated documentation omissions
 
-Record each run snapshot in `.ai/review-history/yyyy-mm-dd-pr123.md`.
+Record each run snapshot in `.ai/review-history/yyyy-mm-dd-pr123.md`, or in
+`ai-tooling/work/review-history/yyyy-mm-dd-pr123.md` in the tooling source repository.
 
 # implementation prompt injection requirement
 

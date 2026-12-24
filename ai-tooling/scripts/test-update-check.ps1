@@ -400,6 +400,8 @@ try {
     Assert-True -Condition ($largePrerelease -eq -1) -Message 'bigint numeric prerelease 202612200001 is older than 202612210001'
     $smallPrerelease = Compare-VersionRef -Installed 'v1.5.4-2' -Latest 'v1.5.4-10'
     Assert-True -Condition ($smallPrerelease -eq -1) -Message 'numeric prerelease identifiers compare numerically, not as strings'
+    $mixedCase = Compare-VersionRef -Installed 'v1.5.4-Beta' -Latest 'v1.5.4-alpha'
+    Assert-True -Condition ($mixedCase -eq -1) -Message 'prerelease text identifiers compare by ASCII order (uppercase before lowercase)'
     $releaseBeatsPrerelease = Compare-VersionRef -Installed 'v1.5.4-rc.1' -Latest 'v1.5.4'
     Assert-True -Condition ($releaseBeatsPrerelease -eq -1) -Message 'a release is newer than a prerelease of the same version'
 
