@@ -21,7 +21,9 @@
     only by running update-ai-tooling.ps1 separately.
 
     Uses the GitHub HTTPS API through PowerShell, so it does not require the
-    GitHub CLI. An optional GH_TOKEN or GITHUB_TOKEN is sent when present.
+    GitHub CLI. An optional GH_TOKEN or GITHUB_TOKEN is sent only when the
+    request URI is HTTPS and the host is api.github.com or an explicitly
+    trusted GitHub Enterprise API host.
 
     Designed for:
       - Windows x64 / ARM64
@@ -430,15 +432,92 @@ function ConvertTo-VersionParts {
     $normalized = ConvertTo-NormalizedRef -Value $Value
     $normalized = $normalized -replace '^[vV]', ''
 
-    if ($normalized -notmatch '^(\d+)\.(\d+)\.(\d+)') {
+    if ($normalized -notmatch '^(\d+)\.(\d+)\.(\d+)(?:-([0-9A-Za-z.-]+))?') {
         return $null
     }
 
-    return @(
-        [int]$Matches[1],
-        [int]$Matches[2],
-        [int]$Matches[3]
+    $prerelease = @()
+    if ($Matches[4]) {
+        $prerelease = @($Matches[4] -split '\.')
+    }
+
+    return [pscustomobject]@{
+        Major      = [int]$Matches[1]
+        Minor      = [int]$Matches[2]
+        Patch      = [int]$Matches[3]
+        Prerelease = $prerelease
+    }
+}
+
+function Compare-Prerelease {
+    param(
+        [Parameter()]
+        [AllowNull()]
+        [object[]]$Left,
+
+        [Parameter()]
+        [AllowNull()]
+        [object[]]$Right
     )
+
+    $leftIds = @()
+    if ($null -ne $Left) {
+        $leftIds = @($Left | Where-Object { -not [string]::IsNullOrWhiteSpace([string]$_) })
+    }
+
+    $rightIds = @()
+    if ($null -ne $Right) {
+        $rightIds = @($Right | Where-Object { -not [string]::IsNullOrWhiteSpace([string]$_) })
+    }
+
+    $leftEmpty = $leftIds.Count -eq 0
+    $rightEmpty = $rightIds.Count -eq 0
+
+    if ($leftEmpty -and $rightEmpty) {
+        return 0
+    }
+
+    # A release is newer than any prerelease of the same major.minor.patch.
+    if ($leftEmpty) {
+        return 1
+    }
+
+    if ($rightEmpty) {
+        return -1
+    }
+
+    $count = [Math]::Max($leftIds.Count, $rightIds.Count)
+    for ($i = 0; $i -lt $count; $i++) {
+        if ($i -ge $leftIds.Count) {
+            return -1
+        }
+
+        if ($i -ge $rightIds.Count) {
+            return 1
+        }
+
+        $leftId = [string]$leftIds[$i]
+        $rightId = [string]$rightIds[$i]
+        $leftNumeric = $leftId -match '^\d+$'
+        $rightNumeric = $rightId -match '^\d+$'
+
+        if ($leftNumeric -and $rightNumeric) {
+            $leftNumber = [bigint]::Parse($leftId)
+            $rightNumber = [bigint]::Parse($rightId)
+            if ($leftNumber -lt $rightNumber) { return -1 }
+            if ($leftNumber -gt $rightNumber) { return 1 }
+            continue
+        }
+
+        if ($leftNumeric) { return -1 }
+        if ($rightNumeric) { return 1 }
+
+        $textOrder = [string]::Compare($leftId, $rightId, [System.StringComparison]::OrdinalIgnoreCase)
+        if ($textOrder -lt 0) { return -1 }
+        if ($textOrder -gt 0) { return 1 }
+    }
+
+    return 0
 }
 
 function Compare-VersionRef {
@@ -459,20 +538,171 @@ function Compare-VersionRef {
         return $null
     }
 
-    for ($i = 0; $i -lt 3; $i++) {
-        if ($left[$i] -lt $right[$i]) {
+    foreach ($name in @('Major', 'Minor', 'Patch')) {
+        if ($left.$name -lt $right.$name) {
             return -1
         }
 
-        if ($left[$i] -gt $right[$i]) {
+        if ($left.$name -gt $right.$name) {
             return 1
         }
     }
 
-    return 0
+    return (Compare-Prerelease -Left $left.Prerelease -Right $right.Prerelease)
+}
+
+function Test-HttpsUri {
+    param(
+        [Parameter()]
+        [AllowNull()]
+        [string]$Uri
+    )
+
+    if ([string]::IsNullOrWhiteSpace($Uri)) {
+        return $false
+    }
+
+    try {
+        $parsed = [Uri]$Uri
+        if (-not $parsed.IsAbsoluteUri) {
+            return $false
+        }
+
+        if ($parsed.Scheme -ne [Uri]::UriSchemeHttps) {
+            return $false
+        }
+
+        if (-not [string]::IsNullOrWhiteSpace($parsed.UserInfo)) {
+            return $false
+        }
+
+        return $true
+    }
+    catch {
+        return $false
+    }
+}
+
+function Get-TrustedGitHubApiHost {
+    $trustedHosts = [System.Collections.Generic.List[string]]::new()
+    $trustedHosts.Add('api.github.com')
+
+    foreach ($candidate in @(
+            $env:AI_TOOLING_UPDATE_CHECK_TRUSTED_API_HOST,
+            $env:GH_HOST
+        )) {
+        if ([string]::IsNullOrWhiteSpace($candidate)) {
+            continue
+        }
+
+        # Reject CR/LF on the raw value before trim, then trim and lowercase.
+        if ($candidate -match '[\r\n]') {
+            continue
+        }
+
+        $normalized = $candidate.Trim().TrimEnd('.').ToLowerInvariant()
+        if ([string]::IsNullOrWhiteSpace($normalized)) {
+            continue
+        }
+
+        # Userinfo and leftover whitespace are ambiguous host inputs.
+        if ($normalized.Contains('@') -or ($normalized -match '\s')) {
+            continue
+        }
+
+        $uriCandidate = $normalized
+        if ($uriCandidate -notmatch '^https?://') {
+            $uriCandidate = "https://$uriCandidate"
+        }
+
+        try {
+            $parsedHost = [Uri]$uriCandidate
+            if ($parsedHost.Scheme -ne [Uri]::UriSchemeHttps) {
+                continue
+            }
+
+            if (-not [string]::IsNullOrWhiteSpace($parsedHost.UserInfo)) {
+                continue
+            }
+
+            $normalized = $parsedHost.IdnHost.TrimEnd('.').ToLowerInvariant()
+        }
+        catch {
+            continue
+        }
+
+        if ([string]::IsNullOrWhiteSpace($normalized)) {
+            continue
+        }
+
+        # github.com is the web host. The public API host is api.github.com.
+        if ($normalized -eq 'github.com' -or $normalized -eq 'www.github.com') {
+            continue
+        }
+
+        if (-not $trustedHosts.Contains($normalized)) {
+            $trustedHosts.Add($normalized)
+        }
+
+        $apiHost = "api.$normalized"
+        if (-not $trustedHosts.Contains($apiHost)) {
+            $trustedHosts.Add($apiHost)
+        }
+    }
+
+    return $trustedHosts
+}
+
+function Test-TrustedGitHubApiUri {
+    param(
+        [Parameter()]
+        [AllowNull()]
+        [string]$Uri
+    )
+
+    if (-not (Test-HttpsUri -Uri $Uri)) {
+        return $false
+    }
+
+    try {
+        $parsed = [Uri]$Uri
+        if (-not [string]::IsNullOrWhiteSpace($parsed.UserInfo)) {
+            return $false
+        }
+
+        # Tokens travel only on default HTTPS (443 or unspecified).
+        if ($parsed.Port -ne 443) {
+            return $false
+        }
+
+        $hostName = $parsed.IdnHost.TrimEnd('.').ToLowerInvariant()
+        if ([string]::IsNullOrWhiteSpace($hostName)) {
+            return $false
+        }
+
+        if ($hostName -eq 'github.com' -or $hostName -eq 'www.github.com') {
+            return $false
+        }
+
+        foreach ($trusted in @(Get-TrustedGitHubApiHost)) {
+            if ($hostName -eq $trusted) {
+                return $true
+            }
+        }
+
+        return $false
+    }
+    catch {
+        return $false
+    }
 }
 
 function Get-GitHubHeaders {
+    param(
+        [Parameter()]
+        [string]$Uri
+    )
+
     $headers = @{
         Accept                 = 'application/vnd.github+json'
         'User-Agent'           = 'ai-tooling-update-check'
@@ -485,7 +715,7 @@ function Get-GitHubHeaders {
         $token = $env:GITHUB_TOKEN
     }
 
-    if (-not [string]::IsNullOrWhiteSpace($token)) {
+    if ((Test-TrustedGitHubApiUri -Uri $Uri) -and -not [string]::IsNullOrWhiteSpace($token)) {
         $headers['Authorization'] = "Bearer $token"
     }
 
@@ -504,7 +734,7 @@ function Invoke-GitHubApi {
     try {
         $response = Invoke-WebRequest `
             -Uri $Uri `
-            -Headers (Get-GitHubHeaders) `
+            -Headers (Get-GitHubHeaders -Uri $Uri) `
             -TimeoutSec $TimeoutSec `
             -MaximumRedirection 3 `
             -SkipHttpErrorCheck
@@ -554,15 +784,9 @@ function Get-LatestSemVerTag {
             $isBetter = $true
         }
         else {
-            for ($i = 0; $i -lt 3; $i++) {
-                if ($parts[$i] -gt $bestParts[$i]) {
-                    $isBetter = $true
-                    break
-                }
-
-                if ($parts[$i] -lt $bestParts[$i]) {
-                    break
-                }
+            $order = Compare-VersionRef -Installed $bestName -Latest $name
+            if ($null -ne $order -and $order -lt 0) {
+                $isBetter = $true
             }
         }
 

@@ -48,8 +48,8 @@ Otherwise, in the tooling source repository, write:
 - `ai-tooling/docs/review/coding-standards.md`
 - `ai-tooling/docs/review/architecture-rules.md`
 - `ai-tooling/docs/review/review-lessons.md`
-- `ai-tooling/work/review-history/yyyy-mm-dd-pr123.md`
-- `ai-tooling/work/review-history/metrics/review-trends.md`
+- `.ai/review-history/yyyy-mm-dd-pr123.md`
+- `.ai/metrics/review-trends.md`
 
 Never write harvested lessons into `ai-tooling/core/docs/review/`. That tree is the vendored
 template and is overwritten on update.
@@ -212,7 +212,7 @@ If a harvest would break the budget, merge or drop lower-value bullets before wr
 
 # metrics and trends
 
-Maintain the harvest-root metrics file with:
+Maintain `.ai/metrics/review-trends.md` with:
 
 - most common review findings
 - recurring architecture mistakes
@@ -220,7 +220,7 @@ Maintain the harvest-root metrics file with:
 - repeated testing gaps
 - repeated documentation omissions
 
-Record each run snapshot in the harvest-root review-history location.
+Record each run snapshot in `.ai/review-history/yyyy-mm-dd-pr123.md`.
 
 # implementation prompt injection requirement
 
