@@ -391,7 +391,7 @@ $savedTrustedHost = $env:AI_TOOLING_UPDATE_CHECK_TRUSTED_API_HOST
 $savedGhHost = $env:GH_HOST
 
 try {
-    $env:GH_TOKEN = 'unit-test-token'
+    $env:GH_TOKEN = 'unit-test-token' # pragma: allowlist secret
     $env:GITHUB_TOKEN = ''
     Remove-Item Env:AI_TOOLING_UPDATE_CHECK_TRUSTED_API_HOST -ErrorAction SilentlyContinue
     Remove-Item Env:GH_HOST -ErrorAction SilentlyContinue
@@ -520,7 +520,7 @@ try {
 
     $tokenLeakCache = Join-Path $cacheRoot 'http-token'
     $tokenLeak = Invoke-UpdateCheck -Root $upToDateRoot -ApiBaseUrl $apiBase -CacheDirectory $tokenLeakCache -ExtraArgs @('-Force') -Environment @{
-        GH_TOKEN     = 'test-token-must-not-travel'
+        GH_TOKEN     = 'test-token-must-not-travel' # pragma: allowlist secret
         GITHUB_TOKEN = ''
     }
     $seenAuthorizations = @(Get-MockRequestedAuthorizations -Mock $mock)
