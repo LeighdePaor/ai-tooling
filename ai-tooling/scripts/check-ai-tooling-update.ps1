@@ -470,8 +470,8 @@ function Compare-Prerelease {
         $rightIds = @($Right | Where-Object { -not [string]::IsNullOrWhiteSpace([string]$_) })
     }
 
-    $leftEmpty = $leftIds.Count -eq 0
-    $rightEmpty = $rightIds.Count -eq 0
+    $leftEmpty = 0 -eq $leftIds.Count
+    $rightEmpty = 0 -eq $rightIds.Count
 
     if ($leftEmpty -and $rightEmpty) {
         return 0
@@ -513,8 +513,8 @@ function Compare-Prerelease {
         if ($rightNumeric) { return 1 }
 
         $textOrder = [string]::Compare($leftId, $rightId, [System.StringComparison]::Ordinal)
-        if ($textOrder -lt 0) { return -1 }
-        if ($textOrder -gt 0) { return 1 }
+        if (0 -gt $textOrder) { return -1 }
+        if (0 -lt $textOrder) { return 1 }
     }
 
     return 0
@@ -568,7 +568,7 @@ function Test-HttpsUri {
             return $false
         }
 
-        if ($parsed.Scheme -ne [Uri]::UriSchemeHttps) {
+        if ([Uri]::UriSchemeHttps -ne $parsed.Scheme) {
             return $false
         }
 
@@ -617,7 +617,7 @@ function Get-TrustedGitHubApiHost {
 
         try {
             $parsedHost = [Uri]$uriCandidate
-            if ($parsedHost.Scheme -ne [Uri]::UriSchemeHttps) {
+            if ([Uri]::UriSchemeHttps -ne $parsedHost.Scheme) {
                 continue
             }
 
@@ -636,7 +636,7 @@ function Get-TrustedGitHubApiHost {
         }
 
         # github.com is the web host. The public API host is api.github.com.
-        if ($normalized -eq 'github.com' -or $normalized -eq 'www.github.com') {
+        if ('github.com' -eq $normalized -or 'www.github.com' -eq $normalized) {
             continue
         }
 
@@ -671,7 +671,7 @@ function Test-TrustedGitHubApiUri {
         }
 
         # Tokens travel only on default HTTPS (443 or unspecified).
-        if ($parsed.Port -ne 443) {
+        if (443 -ne $parsed.Port) {
             return $false
         }
 
@@ -680,7 +680,7 @@ function Test-TrustedGitHubApiUri {
             return $false
         }
 
-        if ($hostName -eq 'github.com' -or $hostName -eq 'www.github.com') {
+        if ('github.com' -eq $hostName -or 'www.github.com' -eq $hostName) {
             return $false
         }
 
@@ -785,7 +785,7 @@ function Get-LatestSemVerTag {
         }
         else {
             $order = Compare-VersionRef -Installed $bestName -Latest $name
-            if ($null -ne $order -and $order -lt 0) {
+            if ($null -ne $order -and 0 -gt $order) {
                 $isBetter = $true
             }
         }

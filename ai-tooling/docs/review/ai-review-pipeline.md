@@ -127,10 +127,11 @@ audits the run.
   They are written to `ai-tooling/work/reviews/feedback-loop-input-pr<N>.md`; comment and review
   text is available through the linked threads and the diff, not copied into the bundle.
 - **Outputs:** the skill writes to its documented locations. In a consuming repository that
-  already has `.ai/`, that is `.ai/review-lessons.md`, `.ai/coding-standards.md` or
+  already has a harvest corpus in `.ai/`, that is `.ai/review-lessons.md`, `.ai/coding-standards.md` or
   `.ai/architecture-rules.md` on promotion, `.ai/ai-prompt-summary.md`, and `.ai/` history.
-  In the tooling source repository the same files live under `ai-tooling/docs/review/` and
-  `ai-tooling/work/review-history/`.
+  In the tooling source repository lessons live under `ai-tooling/docs/review/`. A history-only
+  `.ai/` directory does not change that harvest root. Snapshots and metrics still go to
+  `.ai/review-history/` and `.ai/metrics/` so a skipped harvest can upload them.
 - **Prerequisites:** all routed reviewers passed, `ready-for-feedback-loop` was applied, and no
   blocking findings remain.
 - **Commit policy:** Mode A harvests are batched (weekly, or after about 10 merged
@@ -139,8 +140,9 @@ audits the run.
   changes are pushed to a `review-feedback/pr<N>-<run>` branch and opened as a PR against the
   base branch for human review. Opening that PR with `github.token` requires **Allow GitHub
   Actions to create and approve pull requests** (Settings -> Actions -> General -> Workflow
-  permissions); an organisation policy can also block it. Review history and logs are uploaded
-  as artifacts (they live under gitignored `work/`).
+  permissions); an organisation policy can also block it. Review history, metrics, and logs are
+  uploaded as artifacts, including `.ai/review-history/`, `.ai/metrics/`, and gitignored `work/`
+  paths.
 - **Review exclusion:** pull requests that only change `.ai/**` are ignored by the automatic
   review router so a harvest cannot start another bot review loop.
 - **Remediation contract:** the remediation prompt loads the same Mode B files as an initial

@@ -589,8 +589,27 @@ function Invoke-AgentCommit {
     return $true
 }
 
+function Test-ReviewHistoryOnlyAiDirectory {
+    if (-not (Test-Path -LiteralPath '.ai' -PathType Container)) {
+        return $false
+    }
+
+    $children = @(Get-ChildItem -LiteralPath '.ai' -Force -ErrorAction SilentlyContinue)
+    if (0 -eq $children.Count) {
+        return $false
+    }
+
+    foreach ($child in $children) {
+        if ('review-history' -ne $child.Name -and 'metrics' -ne $child.Name) {
+            return $false
+        }
+    }
+
+    return $true
+}
+
 function Get-ReviewHarvestRoot {
-    if (Test-Path -LiteralPath '.ai' -PathType Container) {
+    if ((Test-Path -LiteralPath '.ai' -PathType Container) -and -not (Test-ReviewHistoryOnlyAiDirectory)) {
         return '.ai'
     }
 
@@ -604,7 +623,7 @@ function Get-ReviewContractFiles {
         $files.Add('.ai/ai-prompt-summary.md')
     }
 
-    if (Test-Path -LiteralPath '.ai' -PathType Container) {
+    if ('.ai' -eq (Get-ReviewHarvestRoot)) {
         foreach ($name in @('coding-standards.md', 'architecture-rules.md', 'review-lessons.md')) {
             $path = ".ai/$name"
             if (Test-Path -LiteralPath $path -PathType Leaf) {
@@ -799,6 +818,9 @@ $($findingBlocks -join "`n`n")
 
 function Invoke-FeedbackLoop {
     param([int]$Pr, [switch]$CommitResults = $true)
+    # Capture the harvest root before the skill can create history-only .ai/
+    # directories. Re-resolving after the run would drop tooling-source lessons.
+    $harvestRoot = Get-ReviewHarvestRoot
     $info = Get-PrInfo -Pr $Pr
     $start = Get-Date
     $runUrl = if ($env:GITHUB_RUN_ID) { "https://github.com/$(Get-Repo)/actions/runs/$($env:GITHUB_RUN_ID)" } else { 'local' }
@@ -871,7 +893,7 @@ Inputs gathered by the workflow:
 - Final approved diff: ``$diffPath``
 - PR #$Pr "``$($info.title)``" ($($info.headRefName) -> $($info.baseRefName)), head $($info.headRefOid), run $runUrl
 
-Write outputs to the skill's documented locations. Harvest root: ``$(Get-ReviewHarvestRoot)``.
+Write outputs to the skill's documented locations. Harvest root: ``$harvestRoot``.
 
 - Keep ``.ai/ai-prompt-summary.md`` at or under 100 lines and 6 KiB when that file is in use.
 - Promote to coding or architecture rules at 3+ independent occurrences, or below that only
@@ -927,7 +949,6 @@ Rules:
     }
 
     if ($CommitResults -and $result.ExitCode -eq 0) {
-        $harvestRoot = Get-ReviewHarvestRoot
         & git add -N $harvestRoot 2>$null
         $patch = (@(& git diff -- $harvestRoot) -join "`n")
         if (-not (Test-ReviewHarvestPatchIsActionable -Patch $patch)) {

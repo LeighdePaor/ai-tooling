@@ -296,7 +296,7 @@ if ([string]::IsNullOrWhiteSpace($Version)) {
     $releaseTag = gh release view --repo $Source --json tagName -q '.tagName'
     $releaseExit = $LASTEXITCODE
 
-    if ($releaseExit -eq 0 -and -not [string]::IsNullOrWhiteSpace($releaseTag)) {
+    if (0 -eq $releaseExit -and -not [string]::IsNullOrWhiteSpace($releaseTag)) {
         $Version = ([string]$releaseTag).Trim()
     }
     else {
@@ -306,7 +306,7 @@ if ([string]::IsNullOrWhiteSpace($Version)) {
         $releasesOutput = @(gh api "repos/$Source/releases?per_page=1")
         $releasesExit = $LASTEXITCODE
 
-        if ($releasesExit -ne 0) {
+        if (0 -ne $releasesExit) {
             throw "Unable to look up GitHub releases of $Source."
         }
 
@@ -325,13 +325,13 @@ if ([string]::IsNullOrWhiteSpace($Version)) {
             }
         }
 
-        if ($releases.Count -gt 0) {
+        if (0 -lt $releases.Count) {
             throw "Unable to read the latest release of $Source."
         }
 
         $defaultBranch = gh api "repos/$Source" --jq '.default_branch'
 
-        if ($LASTEXITCODE -ne 0 -or [string]::IsNullOrWhiteSpace($defaultBranch)) {
+        if (0 -ne $LASTEXITCODE -or [string]::IsNullOrWhiteSpace($defaultBranch)) {
             throw "Unable to determine the latest release or default branch of $Source."
         }
 

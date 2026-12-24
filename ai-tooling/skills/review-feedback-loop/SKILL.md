@@ -34,7 +34,7 @@ Do NOT use this skill for:
 
 Resolve the harvest root from the repository layout. Use repository-root paths.
 
-If a `.ai/` directory exists, write there:
+If a `.ai/` directory exists and is not history-only, write there:
 
 - `.ai/review-lessons.md`
 - `.ai/coding-standards.md`
@@ -48,13 +48,12 @@ Otherwise, in the tooling source repository, write:
 - `ai-tooling/docs/review/coding-standards.md`
 - `ai-tooling/docs/review/architecture-rules.md`
 - `ai-tooling/docs/review/review-lessons.md`
-- `ai-tooling/work/review-history/yyyy-mm-dd-pr123.md`
-- `ai-tooling/work/review-history/review-trends.md`
 
-Do not create `.ai/` in the tooling source repository: its appearance would change the
-harvest root mid-run and drop the lessons just written from the harvest pull request. The
-`ai-tooling/work/review-history/` paths are uploaded as a workflow artifact even when the
-harvest pull request is skipped.
+A `.ai/` directory that contains only `review-history/` and `metrics/` is history-only.
+It does not change the harvest root. Resolve the harvest root once at the start of the
+run and keep that choice for the rest of the run. In the tooling source repository,
+snapshots and metrics may still be written under `.ai/review-history/` and `.ai/metrics/`
+so a skipped harvest can upload them as workflow artifacts.
 
 Never write harvested lessons into `ai-tooling/core/docs/review/`. That tree is the vendored
 template and is overwritten on update.
@@ -225,8 +224,7 @@ Maintain `.ai/metrics/review-trends.md` with:
 - repeated testing gaps
 - repeated documentation omissions
 
-Record each run snapshot in `.ai/review-history/yyyy-mm-dd-pr123.md`, or in
-`ai-tooling/work/review-history/yyyy-mm-dd-pr123.md` in the tooling source repository.
+Record each run snapshot in `.ai/review-history/yyyy-mm-dd-pr123.md`.
 
 # implementation prompt injection requirement
 

@@ -211,9 +211,29 @@ Assert-True -Condition ($skill -match 'Maintain `\.ai/metrics/review-trends\.md`
 Assert-True -Condition ($skill -match '`\.ai/review-history/yyyy-mm-dd-pr123\.md`') -Message 'harvest skill keeps .ai/review-history/yyyy-mm-dd-pr123.md'
 Assert-True -Condition ($skill -notmatch 'ai-tooling/work/review-history') -Message 'harvest skill does not reference ai-tooling/work/review-history'
 
+$repoRoot = (Resolve-Path -LiteralPath (Join-Path -Path $PSScriptRoot -ChildPath '../..')).Path
+$pipelineModule = Join-Path -Path $repoRoot -ChildPath '.github/scripts/lib/ReviewPipeline.psm1'
+Assert-True -Condition (Test-Path -LiteralPath $pipelineModule -PathType Leaf) -Message 'ReviewPipeline.psm1 exists'
+
 $workRoot = New-TempDirectory
 
 try {
+    $historyOnlyRoot = Join-Path -Path $workRoot -ChildPath 'history-only'
+    $null = New-Item -ItemType Directory -Path (Join-Path $historyOnlyRoot '.ai/review-history') -Force
+    $null = New-Item -ItemType Directory -Path (Join-Path $historyOnlyRoot '.ai/metrics') -Force
+    $null = New-Item -ItemType Directory -Path (Join-Path $historyOnlyRoot 'ai-tooling/docs/review') -Force
+
+    Push-Location -LiteralPath $historyOnlyRoot
+    try {
+        Import-Module -Name $pipelineModule -Force
+        Assert-True -Condition ('ai-tooling/docs/review' -eq (Get-ReviewHarvestRoot)) -Message 'history-only .ai/ keeps the tooling-source harvest root'
+        [System.IO.File]::WriteAllText((Join-Path $historyOnlyRoot '.ai/review-lessons.md'), '# lessons')
+        Assert-True -Condition ('.ai' -eq (Get-ReviewHarvestRoot)) -Message 'a .ai harvest corpus becomes the harvest root'
+    }
+    finally {
+        Pop-Location
+    }
+
     $repoRoot = Join-Path -Path $workRoot -ChildPath 'repo'
     $null = New-Item -ItemType Directory -Path (Join-Path $repoRoot '.git') -Force
 
