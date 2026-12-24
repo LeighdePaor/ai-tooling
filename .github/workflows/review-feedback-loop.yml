@@ -83,8 +83,11 @@ jobs:
         with:
           name: review-history-pr${{ inputs.pr_number }}-${{ github.run_id }}
           path: |
+            .ai/review-history/
+            .ai/metrics/
             ai-tooling/work/review-history/
             ai-tooling/work/reviews/
             ai-tooling/work/logs/
+          include-hidden-files: true
           if-no-files-found: ignore
           retention-days: 30

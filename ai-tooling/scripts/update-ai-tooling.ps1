@@ -293,10 +293,50 @@ if ($LASTEXITCODE -ne 0) {
 # ---------------------------------------------------------------------------
 
 if ([string]::IsNullOrWhiteSpace($Version)) {
-    $Version = gh release view --repo $Source --json tagName -q '.tagName'
+    $releaseTag = gh release view --repo $Source --json tagName -q '.tagName'
+    $releaseExit = $LASTEXITCODE
 
-    if ($LASTEXITCODE -ne 0 -or [string]::IsNullOrWhiteSpace($Version)) {
-        throw "Unable to determine the latest release of $Source."
+    if (0 -eq $releaseExit -and -not [string]::IsNullOrWhiteSpace($releaseTag)) {
+        $Version = ([string]$releaseTag).Trim()
+    }
+    else {
+        # gh release view can fail for a missing latest release or for a
+        # transient API error. Look up the releases list separately so a
+        # 502/network/auth failure never silently installs the default branch.
+        $releasesOutput = @(gh api "repos/$Source/releases?per_page=1")
+        $releasesExit = $LASTEXITCODE
+
+        if (0 -ne $releasesExit) {
+            throw "Unable to look up GitHub releases of $Source."
+        }
+
+        $releasesJson = ($releasesOutput | ForEach-Object { "$_" }) -join "`n"
+        $releases = @()
+
+        if (-not [string]::IsNullOrWhiteSpace($releasesJson)) {
+            try {
+                $parsedReleases = $releasesJson | ConvertFrom-Json
+                if ($null -ne $parsedReleases) {
+                    $releases = @($parsedReleases | Where-Object { $null -ne $_ })
+                }
+            }
+            catch {
+                throw "Unable to look up GitHub releases of $Source."
+            }
+        }
+
+        if (0 -lt $releases.Count) {
+            throw "Unable to read the latest release of $Source."
+        }
+
+        $defaultBranch = gh api "repos/$Source" --jq '.default_branch'
+
+        if (0 -ne $LASTEXITCODE -or [string]::IsNullOrWhiteSpace($defaultBranch)) {
+            throw "Unable to determine the latest release or default branch of $Source."
+        }
+
+        $Version = ([string]$defaultBranch).Trim()
+        Write-Host "No GitHub Release found. Installing default branch $Version."
     }
 }
 

@@ -104,14 +104,18 @@ function New-MockState {
     $requestedPaths = [System.Collections.ArrayList]::Synchronized(
         [System.Collections.ArrayList]::new()
     )
+    $requestedAuthorizations = [System.Collections.ArrayList]::Synchronized(
+        [System.Collections.ArrayList]::new()
+    )
 
     return [hashtable]::Synchronized(@{
-            ready           = $false
-            stop            = $false
-            delay_ms        = 0
-            request_count   = 0
-            routes          = @{}
-            requested_paths = $requestedPaths
+            ready                      = $false
+            stop                       = $false
+            delay_ms                   = 0
+            request_count              = 0
+            routes                     = @{}
+            requested_paths            = $requestedPaths
+            requested_authorizations   = $requestedAuthorizations
         })
 }
 
@@ -155,6 +159,8 @@ function Start-MockGitHubApi {
 
                     $State.request_count = [int]$State.request_count + 1
                     [void]$State.requested_paths.Add($path)
+                    $authorization = [string]$request.Headers['Authorization']
+                    [void]$State.requested_authorizations.Add($authorization)
 
                     $delayMs = [int]$State.delay_ms
                     if ($delayMs -gt 0) {
@@ -252,6 +258,7 @@ function Set-MockRoutes {
     }
 
     $Mock.State.requested_paths.Clear()
+    $Mock.State.requested_authorizations.Clear()
     $Mock.State.routes = $routeTable
     $Mock.State.delay_ms = $DelayMs
     $Mock.State.request_count = 0
@@ -275,6 +282,33 @@ function Get-MockRequestedPaths {
     )
 
     return @($Mock.State.requested_paths)
+}
+
+function Get-MockRequestedAuthorizations {
+    param(
+        [Parameter(Mandatory)]
+        [object]$Mock
+    )
+
+    return @($Mock.State.requested_authorizations)
+}
+
+function Test-HeaderHasAuthorization {
+    param(
+        [Parameter()]
+        [AllowNull()]
+        [object]$Headers
+    )
+
+    if ($null -eq $Headers) {
+        return $false
+    }
+
+    if ($Headers -is [System.Collections.IDictionary]) {
+        return $Headers.Contains('Authorization')
+    }
+
+    return $false
 }
 
 function Invoke-UpdateCheck {
@@ -351,6 +385,78 @@ Assert-True -Condition ((Get-JsonValue -Object $hashtable -Name 'tag_name') -eq 
 Assert-True -Condition ((Get-JsonValue -Object $psobject -Name 'tag_name') -eq 'v1.2.0') -Message 'Get-JsonValue reads PSCustomObject'
 Assert-True -Condition ($null -eq (Get-JsonValue -Object $psobject -Name 'missing')) -Message 'Get-JsonValue returns null for a missing PSCustomObject property'
 
+$savedGhToken = $env:GH_TOKEN
+$savedGithubToken = $env:GITHUB_TOKEN
+$savedTrustedHost = $env:AI_TOOLING_UPDATE_CHECK_TRUSTED_API_HOST
+$savedGhHost = $env:GH_HOST
+
+try {
+    $env:GH_TOKEN = 'unit-test-token' # pragma: allowlist secret
+    $env:GITHUB_TOKEN = ''
+    Remove-Item Env:AI_TOOLING_UPDATE_CHECK_TRUSTED_API_HOST -ErrorAction SilentlyContinue
+    Remove-Item Env:GH_HOST -ErrorAction SilentlyContinue
+
+    $largePrerelease = Compare-VersionRef -Installed 'v1.5.4-202612200001' -Latest 'v1.5.4-202612210001'
+    Assert-True -Condition ($largePrerelease -eq -1) -Message 'bigint numeric prerelease 202612200001 is older than 202612210001'
+    $smallPrerelease = Compare-VersionRef -Installed 'v1.5.4-2' -Latest 'v1.5.4-10'
+    Assert-True -Condition ($smallPrerelease -eq -1) -Message 'numeric prerelease identifiers compare numerically, not as strings'
+    $mixedCase = Compare-VersionRef -Installed 'v1.5.4-Beta' -Latest 'v1.5.4-alpha'
+    Assert-True -Condition ($mixedCase -eq -1) -Message 'prerelease text identifiers compare by ASCII order (uppercase before lowercase)'
+    $releaseBeatsPrerelease = Compare-VersionRef -Installed 'v1.5.4-rc.1' -Latest 'v1.5.4'
+    Assert-True -Condition ($releaseBeatsPrerelease -eq -1) -Message 'a release is newer than a prerelease of the same version'
+
+    Assert-True -Condition (Test-HttpsUri -Uri 'https://api.github.com/repos/example/repo') -Message 'Test-HttpsUri accepts a valid HTTPS URI'
+    Assert-True -Condition (-not (Test-HttpsUri -Uri 'http://api.github.com/repos/example/repo')) -Message 'Test-HttpsUri rejects HTTP URIs'
+    Assert-True -Condition (-not (Test-HttpsUri -Uri 'https://user:pass@api.github.com/repos/example/repo')) -Message 'Test-HttpsUri rejects userinfo URIs'
+    Assert-True -Condition (-not (Test-HttpsUri -Uri 'not a uri')) -Message 'Test-HttpsUri rejects malformed URIs'
+
+    $httpsHeaders = Get-GitHubHeaders -Uri 'https://api.github.com/repos/example/repo'
+    Assert-True -Condition ($httpsHeaders['Authorization'] -eq 'Bearer unit-test-token') -Message 'token is sent to trusted HTTPS api.github.com'
+    $httpsDefaultPort = Get-GitHubHeaders -Uri 'https://api.github.com:443/repos/example/repo'
+    Assert-True -Condition ($httpsDefaultPort['Authorization'] -eq 'Bearer unit-test-token') -Message 'token is sent to api.github.com on default HTTPS port 443'
+    $httpHeaders = Get-GitHubHeaders -Uri 'http://127.0.0.1/repos/example/repo'
+    Assert-True -Condition (-not (Test-HeaderHasAuthorization -Headers $httpHeaders)) -Message 'token is not sent over plain HTTP'
+    $httpApiHeaders = Get-GitHubHeaders -Uri 'http://api.github.com/repos/example/repo'
+    Assert-True -Condition (-not (Test-HeaderHasAuthorization -Headers $httpApiHeaders)) -Message 'token is not sent to api.github.com over HTTP'
+    $webHostHeaders = Get-GitHubHeaders -Uri 'https://github.com/repos/example/repo'
+    Assert-True -Condition (-not (Test-HeaderHasAuthorization -Headers $webHostHeaders)) -Message 'token is not sent to the github.com web host'
+    $webHostPortHeaders = Get-GitHubHeaders -Uri 'https://github.com:443/repos/example/repo'
+    Assert-True -Condition (-not (Test-HeaderHasAuthorization -Headers $webHostPortHeaders)) -Message 'token is not sent to github.com:443'
+    $trailingDotWeb = Get-GitHubHeaders -Uri 'https://github.com./repos/example/repo'
+    Assert-True -Condition (-not (Test-HeaderHasAuthorization -Headers $trailingDotWeb)) -Message 'token is not sent to trailing-dot github.com.'
+    $userinfoHeaders = Get-GitHubHeaders -Uri 'https://user@api.github.com/repos/example/repo'
+    Assert-True -Condition (-not (Test-HeaderHasAuthorization -Headers $userinfoHeaders)) -Message 'token is not sent to a userinfo host'
+    $untrustedHttps = Get-GitHubHeaders -Uri 'https://evil.example/repos/example/repo'
+    Assert-True -Condition (-not (Test-HeaderHasAuthorization -Headers $untrustedHttps)) -Message 'token is not sent to an untrusted HTTPS host'
+    $nonDefaultPort = Get-GitHubHeaders -Uri 'https://api.github.com:8443/repos/example/repo'
+    Assert-True -Condition (-not (Test-HeaderHasAuthorization -Headers $nonDefaultPort)) -Message 'token is not sent to api.github.com on a non-default HTTPS port'
+
+    $env:AI_TOOLING_UPDATE_CHECK_TRUSTED_API_HOST = 'github.example.com'
+    $gheHeaders = Get-GitHubHeaders -Uri 'https://github.example.com/api/v3/repos/example/repo'
+    Assert-True -Condition ($gheHeaders['Authorization'] -eq 'Bearer unit-test-token') -Message 'token is sent to a trusted Enterprise /api/v3 host'
+    $gheApiHeaders = Get-GitHubHeaders -Uri 'https://api.github.example.com/repos/example/repo'
+    Assert-True -Condition ($gheApiHeaders['Authorization'] -eq 'Bearer unit-test-token') -Message 'token is sent to a trusted Enterprise API host'
+    $env:AI_TOOLING_UPDATE_CHECK_TRUSTED_API_HOST = 'github.com:443'
+    $trustedWebPort = Get-GitHubHeaders -Uri 'https://github.com/repos/example/repo'
+    Assert-True -Condition (-not (Test-HeaderHasAuthorization -Headers $trustedWebPort)) -Message 'github.com:443 as a trusted host still does not authorize the web host'
+    $publicAfterWebPort = Get-GitHubHeaders -Uri 'https://api.github.com/repos/example/repo'
+    Assert-True -Condition ($publicAfterWebPort['Authorization'] -eq 'Bearer unit-test-token') -Message 'rejecting github.com:443 still authorizes api.github.com'
+    $env:AI_TOOLING_UPDATE_CHECK_TRUSTED_API_HOST = 'user@github.example.com'
+    $ambiguousUserinfo = Get-GitHubHeaders -Uri 'https://github.example.com/api/v3/repos/example/repo'
+    Assert-True -Condition (-not (Test-HeaderHasAuthorization -Headers $ambiguousUserinfo)) -Message 'userinfo trusted-host input does not authorize a custom API host'
+    $env:AI_TOOLING_UPDATE_CHECK_TRUSTED_API_HOST = 'github.example.com.'
+    $dottedEnterprise = Get-GitHubHeaders -Uri 'https://github.example.com./api/v3/repos/example/repo'
+    Assert-True -Condition ($dottedEnterprise['Authorization'] -eq 'Bearer unit-test-token') -Message 'trailing-dot Enterprise request host matches the trusted host'
+    $publicApiDot = Get-GitHubHeaders -Uri 'https://api.github.com./repos/example/repo'
+    Assert-True -Condition ($publicApiDot['Authorization'] -eq 'Bearer unit-test-token') -Message 'trailing-dot api.github.com. still receives the token'
+}
+finally {
+    if ($null -eq $savedGhToken) { Remove-Item Env:GH_TOKEN -ErrorAction SilentlyContinue } else { $env:GH_TOKEN = $savedGhToken }
+    if ($null -eq $savedGithubToken) { Remove-Item Env:GITHUB_TOKEN -ErrorAction SilentlyContinue } else { $env:GITHUB_TOKEN = $savedGithubToken }
+    if ($null -eq $savedTrustedHost) { Remove-Item Env:AI_TOOLING_UPDATE_CHECK_TRUSTED_API_HOST -ErrorAction SilentlyContinue } else { $env:AI_TOOLING_UPDATE_CHECK_TRUSTED_API_HOST = $savedTrustedHost }
+    if ($null -eq $savedGhHost) { Remove-Item Env:GH_HOST -ErrorAction SilentlyContinue } else { $env:GH_HOST = $savedGhHost }
+}
+
 $workRoot = New-TempDirectory
 $cacheRoot = New-TempDirectory
 $port = Get-FreeTcpPort
@@ -413,6 +519,16 @@ try {
     Assert-True -Condition ($result.ExitCode -eq 0) -Message 'up-to-date check exits 0'
     Assert-True -Condition ($result.Combined -match 'UPDATE_CHECK: UP_TO_DATE') -Message 'up-to-date check reports UP_TO_DATE'
     Assert-True -Condition ($result.Combined -notmatch 'UPDATE_AVAILABLE') -Message 'up-to-date check does not report an update'
+
+    $tokenLeakCache = Join-Path $cacheRoot 'http-token'
+    $tokenLeak = Invoke-UpdateCheck -Root $upToDateRoot -ApiBaseUrl $apiBase -CacheDirectory $tokenLeakCache -ExtraArgs @('-Force') -Environment @{
+        GH_TOKEN     = 'test-token-must-not-travel' # pragma: allowlist secret
+        GITHUB_TOKEN = ''
+    }
+    $seenAuthorizations = @(Get-MockRequestedAuthorizations -Mock $mock)
+    Assert-True -Condition ($tokenLeak.ExitCode -eq 0) -Message 'HTTP mock update check with a token exits 0'
+    Assert-True -Condition ($seenAuthorizations.Count -gt 0) -Message 'HTTP mock update check issued at least one request'
+    Assert-True -Condition (-not ($seenAuthorizations | Where-Object { -not [string]::IsNullOrWhiteSpace($_) })) -Message 'HTTP mock update check does not send the GitHub token'
 
     # -------------------------------------------------------------------
     # Update available from a GitHub Release
