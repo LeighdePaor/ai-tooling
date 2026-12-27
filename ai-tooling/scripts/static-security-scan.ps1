@@ -9,8 +9,8 @@
     role-impersonation / prompt-injection markers, and suspicious outbound
     transfer patterns. Skill documents (`SKILL.md`, skill JSON/YAML manifests)
     are also parsed so YAML/JSON metadata fields and markdown bodies are
-    scanned after escape decoding. Binary files that contain a NUL byte are
-    skipped.
+    scanned after escape decoding. Files that contain a NUL byte are reported
+    as `binary-payload` findings rather than skipped.
 
     Comparisons and regular expressions run with invariant culture so Windows,
     macOS, and Linux report the same findings.
@@ -517,7 +517,7 @@ function Get-AiToolingStaticScanFindingsFromFile {
     $raw = [System.IO.File]::ReadAllBytes($FilePath)
 
     if (Test-AiToolingBinaryBytes -Bytes $raw) {
-        return @()
+        return @("${Label}: binary-payload")
     }
 
     $content = [System.IO.File]::ReadAllText($FilePath)
