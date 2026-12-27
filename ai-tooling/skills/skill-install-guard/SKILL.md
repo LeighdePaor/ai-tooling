@@ -19,8 +19,15 @@ Run this pre-install validation before installing, enabling, or trusting any age
 
 ## Mandatory Static Analysis & Evasion Checks
 
-6. **Ignore directory safety badges:** Do **not** trust Safe/Malicious badges from **Gen Agent Trust Hub**, **Socket**, or **Snyk** — LeaderboardCoup proved a skill can be rated Safe by all three while delivering a dropper. Perform direct static analysis of all skill files and referenced URLs regardless of badge.
+6. **Ignore directory safety badges:** Do **not** trust Safe/Malicious badges from **Gen Agent Trust Hub**, **Socket**, or **Snyk** — LeaderboardCoup proved a skill can be rated Safe by all three while delivering a dropper. Directory rank, Hot/Trending placement, and install counts are not trust signals. Perform direct static analysis of all skill files and referenced URLs regardless of badge, rank, or install count.
 7. **Flag obfuscated loaders & indirect C2:** Flag any skill whose loader downloads an executable padded with junk bytes to generate a unique per-victim hash (hash-block evasion), or resolves its C2 address from an Ethereum smart contract or other indirect lookup.
+
+## Hash Pinning & Re-verification
+
+An approved skill is trusted only at a recorded commit SHA or SHA-256 content hash (`treeSha256`). Any content change treats the skill as new and requires re-passing this guard and the static security scan (`static-security-scan.ps1`).
+
+- Curated installs must use `sync-external-skills.ps1 -UpdatePin` and `-Verify`.
+- Ad-hoc installs outside the curated allowlist must either be moved into the allowlist or have their SHA-256 recorded and re-verified before reuse.
 
 ## Windows / WSL Host Check & IOCs
 

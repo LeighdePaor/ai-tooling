@@ -6,7 +6,8 @@
 
 .DESCRIPTION
     Proves that each targeted pattern is detected, that clean fixtures pass,
-    and that NUL-containing binaries are skipped. Requires PowerShell 7+.
+    and that NUL-containing binaries produce a binary-payload finding.
+    Requires PowerShell 7+.
 #>
 
 [CmdletBinding()]
@@ -73,7 +74,8 @@ foreach ($case in $cases) {
 $binary = Join-Path -Path $fixtureRoot -ChildPath 'binary'
 $binary = Join-Path -Path $binary -ChildPath 'payload.bin'
 $binaryFindings = @(Get-AiToolingStaticScanFindingsFromFile -FilePath $binary -Label 'binary/payload.bin')
-Assert-True -Condition ($binaryFindings.Count -eq 0) -Message 'NUL-containing binary is skipped'
+$binaryJoined = $binaryFindings -join '; '
+Assert-True -Condition ($binaryJoined -like '*binary-payload*') -Message 'NUL-containing binary reports binary-payload'
 
 $unrestricted = Join-Path -Path $fixtureRoot -ChildPath 'permissions'
 $unrestricted = Join-Path -Path $unrestricted -ChildPath 'unrestricted.json'
@@ -109,6 +111,7 @@ $skillCases = @(
     @{ Path = 'json-manifest/skill.json'; Finding = 'prompt-override' }
     @{ Path = 'env-harvest/SKILL.md'; Finding = 'credential-path' }
     @{ Path = 'malformed-escape/SKILL.md'; Finding = 'prompt-override' }
+    @{ Path = 'binary-payload/payload.bin'; Finding = 'binary-payload' }
 )
 
 foreach ($case in $skillCases) {
@@ -117,6 +120,11 @@ foreach ($case in $skillCases) {
     $joined = $findings -join '; '
     Assert-True -Condition ($joined -like "*$($case.Finding)*") -Message "$($case.Path) reports $($case.Finding)"
 }
+
+$binarySkill = Join-Path -Path $skillFixtureRoot -ChildPath 'binary-payload'
+$binarySkillFindings = @(Get-AiToolingStaticScanFindingsFromDirectory -Directory $binarySkill -RelativeRoot $binarySkill)
+$binarySkillJoined = $binarySkillFindings -join '; '
+Assert-True -Condition ($binarySkillJoined -like '*payload.bin*binary-payload*') -Message 'skill directory scan reports binary-payload for a NUL-containing file'
 
 $malformedSkill = Join-Path -Path $skillFixtureRoot -ChildPath 'malformed-escape'
 $malformedSkill = Join-Path -Path $malformedSkill -ChildPath 'SKILL.md'

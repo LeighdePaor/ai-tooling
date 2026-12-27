@@ -1,0 +1,46 @@
+name: Validate AI tooling
+
+on:
+  pull_request:
+    branches: [main]
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  validate:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - name: Validate AI tooling
+        shell: pwsh
+        run: pwsh -NoProfile -File ./ai-tooling/scripts/validate-ai-tooling.ps1
+
+      - name: Run static security scan tests
+        shell: pwsh
+        run: pwsh -NoProfile -File ./ai-tooling/scripts/test-static-security-scan.ps1
+
+      - name: Run remaining repository tests
+        shell: pwsh
+        run: |
+          $tests = @(
+            './ai-tooling/scripts/test-capability-controls.ps1',
+            './ai-tooling/scripts/test-check-mcp-tools.ps1',
+            './ai-tooling/scripts/test-check-repo-contracts.ps1',
+            './ai-tooling/scripts/test-fresh-install.ps1',
+            './ai-tooling/scripts/test-update-ai-tooling.ps1',
+            './ai-tooling/scripts/test-update-check.ps1'
+          )
+
+          foreach ($test in $tests) {
+            Write-Host "Running $test"
+            & pwsh -NoProfile -File $test
+            if ($LASTEXITCODE -ne 0) {
+              exit $LASTEXITCODE
+            }
+          }
